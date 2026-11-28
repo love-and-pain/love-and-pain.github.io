@@ -250,6 +250,21 @@ select,input,textarea{background:#10090c;border-color:#60202e;color:#fff1f2}
 #enterButton:hover,.welcome-secondary:hover{filter:brightness(1.15)}
 #enterButton:focus-visible,.welcome-secondary:focus-visible{outline:2px solid #d9b887;outline-offset:4px}
 .welcome-note{margin:22px 0 0;color:#cbb6bc;font-size:.82rem}
+@media (max-width:600px) and (orientation:portrait) {
+  #welcomeScreen {
+    padding-block:16px max(16px, 9svh);
+    background:linear-gradient(180deg,#09040945,#08050877 48%,#08050819),
+      url("./love-and-pain-background.webp") center / 100% 100% no-repeat #070508;
+  }
+  #welcomeIntro { width:min(100%, 345px); padding:16px 18px; border-radius:20px; }
+  #welcomeIntro .welcome-age { width:50px; height:50px; font-size:24px; }
+  #welcomeIntro .welcome-eyebrow { margin:12px 0 6px; }
+  #welcomeIntro h1 { font-size:clamp(1.9rem, 8.5vw, 2.7rem); }
+  #welcomeIntro .welcome-copy { margin:12px auto 16px; font-size:.92rem; line-height:1.45; }
+  #welcomeIntro .welcome-actions { gap:8px; }
+  #welcomeIntro :is(#enterButton,.welcome-secondary) { min-height:44px; padding:9px 12px; }
+  #welcomeIntro .welcome-note { margin-top:12px; }
+}
 .welcome-mock{margin:25px 0;padding:15px;border:1px solid #6e2c3d;border-radius:15px;text-align:left;filter:blur(4px);user-select:none}
 .welcome-mock div{padding:10px;border-bottom:1px solid #624354}
 .welcome-mock div:last-child{border-bottom:0}
