@@ -570,7 +570,7 @@ body.app-signed-in::before {
 <main id="appMain" style="display:none">
 <nav class="tabs" id="tabs">
 <button class="tab active" data-view="kalender" aria-label="Startseite" title="Startseite"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle"><path d="m3 11 9-8 9 8M5 9.5V21h5v-6h4v6h5V9.5"/></svg></button>
-<button class="tab" data-view="chat">Chat</button>
+<button class="tab" data-view="chat">Chat<span class="chat-unread-dot" aria-hidden="true" style="color:#ff688c;margin-inline-start:5px" hidden>●</span></button>
 <button class="tab" data-view="spiele">Spiele</button>
 <button class="tab" data-view="zufall">Zufällig</button>
 <button class="tab" data-view="kategorien">Kategorien</button>
@@ -678,6 +678,7 @@ function startPrivateData(userId, data) {
 function clearPrivateData() {
   closeChat();
   account = state = null;
+  updateChatUnread(null);
   randomSelection = null;
   planDraft = null;
   gameCards = gameRound = null;
@@ -835,6 +836,27 @@ function paintChatReceipts(screen, receipts) {
   }
 }
 
+function updateChatUnread(active, newestIncomingId = 0) {
+  const tab = document.querySelector('.tab[data-view="chat"]');
+  const dot = tab.querySelector('.chat-unread-dot');
+  let seen = active?.chatSeenId ?? 0;
+  if (active) {
+    const key = 'love-chat-read:' + active.coupleId + ':' + active.userId;
+    try { seen = Math.max(seen, Number(localStorage.getItem(key)) || 0); } catch {}
+    if (chatScreen?.active === active && !document.hidden) {
+      for (const row of chatScreen.rows.values()) {
+        if (row.user_id !== active.userId) seen = Math.max(seen, Number(row.id));
+      }
+      active.chatSeenId = seen;
+      try { localStorage.setItem(key, String(seen)); } catch {}
+    }
+  }
+  const unread = newestIncomingId > seen;
+  dot.hidden = !unread;
+  if (unread) tab.setAttribute('aria-label', 'Chat, neue Nachricht');
+  else tab.removeAttribute('aria-label');
+}
+
 async function syncChatReceipts(active) {
   if (active !== account || document.hidden || active.receiptsPending) return;
   active.receiptsPending = true;
@@ -843,6 +865,7 @@ async function syncChatReceipts(active) {
       .eq("couple_id", active.coupleId).neq("user_id", active.userId)
       .order("id", {ascending:false}).limit(1);
     if (lookupError || active !== account || document.hidden) return;
+    updateChatUnread(active, Number(latest[0]?.id ?? 0));
     const screen = chatScreen;
     const readIds = [];
     const sentIds = [];
