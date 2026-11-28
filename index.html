@@ -574,7 +574,7 @@ body.app-signed-in::before {
 <button class="tab" data-view="spiele">Spiele</button>
 <button class="tab" data-view="zufall">Zufällig</button>
 <button class="tab" data-view="kategorien">Kategorien</button>
-<button class="tab" data-view="toys">Toy Galerie</button>
+<button class="tab" data-view="toys">Toy Galerie<span class="toy-unread-dot" aria-hidden="true" style="color:#ff688c;margin-inline-start:5px" hidden>●</span></button>
 <button class="tab" data-view="eigene">Eigene Ideen</button>
 <button class="tab" data-view="favoriten">Favoriten</button>
 <button class="tab" data-view="listen">Wunschliste</button>
@@ -679,6 +679,7 @@ function clearPrivateData() {
   closeChat();
   account = state = null;
   updateChatUnread(null);
+  updateToyDot(null);
   randomSelection = null;
   planDraft = null;
   gameCards = gameRound = null;
@@ -759,6 +760,7 @@ function categoriesView() {
 function goView(v,cat=null){
   today = berlinCalendarDate();
   view=v;
+  if (v === 'toys') void refreshGalleryToys(account);
   if (v === "spiele" && !gameCards && !gameLoading) {
     void loadGameCards();
     return;
@@ -773,6 +775,7 @@ function goView(v,cat=null){
 
 function render(){
 if (!state) return;
+updateToyDot(account);
 today = berlinCalendarDate();
 document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("active",b.dataset.view===view));
 let root=document.getElementById("app");
@@ -2111,6 +2114,62 @@ function toyPhoto(toy) {
     : "";
 }
 
+function updateToyDot(active) {
+  const button = document.querySelector('.tab[data-view="toys"]');
+  const dot = button.querySelector('.toy-unread-dot');
+  let unread = false;
+  if (active) {
+    const ids = state.toys.map(toy => toy.id);
+    const key = 'love-toys-seen:' + active.coupleId + ':' + active.userId;
+    let saved;
+    try { saved = JSON.parse(localStorage.getItem(key)); } catch {}
+    const seen = new Set([...(active.seenToys ?? []), ...(Array.isArray(saved) ? saved : [])]);
+    if (view === 'toys' || (!active.seenToys && !Array.isArray(saved))) {
+      for (const id of ids) seen.add(id);
+      try { localStorage.setItem(key, JSON.stringify([...seen])); } catch {}
+    }
+    active.seenToys = seen;
+    unread = ids.some(id => !seen.has(id));
+  }
+  dot.hidden = !unread;
+  if (unread) button.setAttribute('aria-label', 'Toy Galerie, neue Einträge');
+  else button.removeAttribute('aria-label');
+}
+
+async function refreshGalleryToys(active) {
+  if (!active || active !== account || document.hidden || active.refreshingToys || pending === active) return;
+  active.refreshingToys = true;
+  const previous = state.toys;
+  try {
+    const {data: rows, error} = await authClient.from('love_toys').select('id').eq('couple_id', active.coupleId);
+    if (error || active !== account || pending === active || state.toys !== previous) return;
+    const currentIds = new Set(rows.map(row => row.id));
+    const known = new Set(previous.map(toy => toy.id));
+    const added = rows.filter(row => !known.has(row.id)).map(row => row.id);
+    if (!added.length && currentIds.size === previous.length) return;
+    let newToys = [];
+    if (added.length) {
+      const result = await authClient.from('love_toys').select('id,name,categories,photo')
+        .eq('couple_id', active.coupleId).in('id', added);
+      if (result.error || active !== account || pending === active || state.toys !== previous) return;
+      newToys = result.data;
+    }
+    state.toys = previous.filter(toy => currentIds.has(toy.id)).concat(newToys)
+      .sort((a,b) => a.name.localeCompare(b.name, 'de'));
+    const grid = document.querySelector('#app .toy-grid');
+    if (view === 'toys' && grid) {
+      const template = document.createElement('template');
+      template.innerHTML = toyGalleryView();
+      grid.replaceChildren(...template.content.querySelector('.toy-grid').childNodes);
+    }
+    updateToyDot(active);
+  } catch {
+    // Refresh again on the next presence check.
+  } finally {
+    active.refreshingToys = false;
+  }
+}
+
 function toyGalleryView() {
   const editing = state.toys.find(toy => toy.id === editingToyId);
   const cards = state.toys.map(toy => `<article class="toy-card">
@@ -3004,6 +3063,7 @@ render();
       return;
     }
     presencePendingFor = active;
+    void refreshGalleryToys(active);
     if (!chatScreen) void syncChatReceipts(active);
     try {
       const [{data,error}, moods] = await Promise.all([
