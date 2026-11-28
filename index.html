@@ -465,6 +465,7 @@ body.app-signed-in::before {
 .chat-messages li{align-self:flex-start;max-width:85%;min-width:0;padding:8px 12px;border:1px solid #6e2c3d;border-radius:12px;background:#24131d}
 .chat-messages .chat-own{align-self:flex-end;background:#40162a}
 .chat-meta{color:#d9b887;font-size:.75rem}
+.chat-receipt{display:inline-block;margin-inline-start:5px;white-space:nowrap}
 .chat-text{white-space:pre-wrap;overflow-wrap:anywhere;color:#fff4f1}
 #chatEmoji{margin-top:12px;padding:10px;border:1px solid #783346;border-radius:12px;background:#20131c}
 #chatEmoji[hidden],#chatMore[hidden]{display:none}
@@ -823,6 +824,59 @@ function closeChat() {
   void authClient.removeChannel(previous.channel);
 }
 
+function paintChatReceipts(screen, receipts) {
+  for (const {id, is_read} of receipts) {
+    screen.receipts.set(Number(id), is_read);
+    const badge = screen.list.querySelector('[data-chat-receipt="' + Number(id) + '"]');
+    if (!badge) continue;
+    badge.textContent = is_read ? "👉🏼👌🏼" : "👉🏼";
+    badge.setAttribute("aria-label", is_read ? "Empfangen und gelesen" : "Empfangen");
+    badge.title = is_read ? "Empfangen und gelesen" : "Empfangen";
+  }
+}
+
+async function syncChatReceipts(active) {
+  if (active !== account || document.hidden || active.receiptsPending) return;
+  active.receiptsPending = true;
+  try {
+    const {data: latest, error: lookupError} = await authClient.from("love_chat_messages").select("id")
+      .eq("couple_id", active.coupleId).neq("user_id", active.userId)
+      .order("id", {ascending:false}).limit(1);
+    if (lookupError || active !== account || document.hidden) return;
+    const screen = chatScreen;
+    const readIds = [];
+    const sentIds = [];
+    if (screen && screen.active === active) {
+      const bounds = screen.list.getBoundingClientRect();
+      const top = Math.max(0, bounds.top);
+      const bottom = Math.min(window.innerHeight, bounds.bottom);
+      for (const item of screen.list.children) {
+        const id = Number(item.dataset.chatMessage);
+        const row = screen.rows.get(id);
+        if (!row) continue;
+        if (row.user_id === active.userId) {
+          if (screen.receipts.get(id) !== true) sentIds.push(id);
+        } else if (!screen.imageDialog.open) {
+          const messageBounds = item.getBoundingClientRect();
+          if (bottom > top && messageBounds.bottom > top && messageBounds.top < bottom) readIds.push(id);
+        }
+      }
+    }
+    if (!latest.length && !sentIds.length) return;
+    const {data, error} = await authClient.rpc("love_chat_sync_receipts", {
+      p_couple_id: active.coupleId,
+      p_received_through: latest[0]?.id ?? 0,
+      p_read_ids: readIds,
+      p_sent_ids: sentIds
+    });
+    if (!error && screen && screen === chatScreen && active === account) paintChatReceipts(screen, data);
+  } catch {
+    // Retry at the next refresh after a connection error.
+  } finally {
+    active.receiptsPending = false;
+  }
+}
+
 function paintChat(screen, keepPosition = false) {
   const {list, rows, active} = screen;
   const oldHeight = list.scrollHeight;
@@ -839,14 +893,16 @@ function paintChat(screen, keepPosition = false) {
       ? `<p class="muted">${removed ? "Bild gelöscht." : "Bild abgelaufen."}</p>`
       : `<button type="button" data-chat-image="${id}">🖼️ Bild ansehen</button>
       ${own ? `<button type="button" class="ghost" data-chat-delete="${id}">Bild löschen</button>` : ""}`) : "";
-    return `<li class="${own ? 'chat-own' : ''}">
-      <div class="chat-meta">${own ? 'Du' : 'Schatz'} · ${chatTime.format(new Date(message.created_at))}</div>
+    return `<li class="${own ? 'chat-own' : ''}" data-chat-message="${id}">
+      <div class="chat-meta">${own ? 'Du' : 'Schatz'} · ${chatTime.format(new Date(message.created_at))}${own ? `<span class="chat-receipt" data-chat-receipt="${id}"></span>` : ""}</div>
       ${isImage && message.body === "Bild" ? "" : `<div class="chat-text">${esc(message.body)}</div>`}
       ${attachment}</li>`;
   }).join("");
   if (keepPosition) list.scrollTop = oldTop + list.scrollHeight - oldHeight;
   else if (nearEnd) list.scrollTop = list.scrollHeight;
   else list.scrollTop = oldTop;
+  paintChatReceipts(screen, Array.from(screen.receipts, ([id, is_read]) => ({id, is_read})));
+  void syncChatReceipts(active);
 }
 
 async function loadChatMessages(screen, older = false) {
@@ -1054,7 +1110,7 @@ function showChat(root) {
   </section>`;
   const form = root.querySelector("#chatComposer");
   const screen = {
-    active:account, rows:new Map(), list:root.querySelector("#chatMessages"), input:form.querySelector("#chatInput"),
+    active:account, rows:new Map(), receipts:new Map(), list:root.querySelector("#chatMessages"), input:form.querySelector("#chatInput"),
     send:form.querySelector("button[type=submit]"), more:root.querySelector("#chatMore"),
     connection:root.querySelector("#chatConnection"), status:form.querySelector("#chatStatus"),
     picker:form.querySelector("#chatEmoji"), emojiButton:form.querySelector("#chatEmojiButton"),
@@ -1100,7 +1156,10 @@ function showChat(root) {
   });
   void loadChatMessages(screen);
   screen.poll = setInterval(() => {
-    if (!document.hidden && chatScreen === screen) void loadChatMessages(screen);
+    if (!document.hidden && chatScreen === screen) {
+      void loadChatMessages(screen);
+      void syncChatReceipts(screen.active);
+    }
   },12000);
 }
 
@@ -2922,6 +2981,7 @@ render();
       return;
     }
     presencePendingFor = active;
+    if (!chatScreen) void syncChatReceipts(active);
     try {
       const [{data,error}, moods] = await Promise.all([
         authClient.rpc("love_presence_ping",{p_couple_id:active.coupleId}),
