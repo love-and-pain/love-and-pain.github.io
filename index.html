@@ -1696,6 +1696,7 @@ function mountProfileItems() {
       if (error) throw error;
       if (!current()) return;
       onSuccess(data);
+      updateProfileCompletion(items);
       status.textContent = "Gespeichert.";
     } catch {
       if (current()) status.textContent = "Speichern fehlgeschlagen. Bitte versuche es erneut.";
@@ -1793,6 +1794,7 @@ function mountProfileItems() {
       if (error) throw error;
       if (!current()) return;
       items = data;
+      updateProfileCompletion(items);
       ready = true;
       refreshPhotos();
       refreshEntries();
@@ -1868,6 +1870,28 @@ async function showPartnerProfile(root) {
   }
 }
 
+function updateProfileCompletion(items) {
+  const panel = document.getElementById('profileCompletion');
+  if (!panel || !account) return;
+  if (items) {
+    const ownItems = items.filter(item => item.user_id === account.userId && item.content?.trim());
+    panel.dataset.photo = String(ownItems.some(item => item.kind === 'photo'));
+    panel.dataset.bio = String(ownItems.some(item => item.kind === 'bio'));
+  }
+  if (panel.dataset.photo === undefined) return;
+  const ownFields = state.profileFields.filter(entry => entry.user_id === account.userId && entry.value?.trim());
+  const filled = new Set(ownFields.map(entry => entry.field));
+  const checks = profileFields.filter(([field]) => field !== 'mood').map(([field,label]) => [label,filled.has(field)]);
+  checks.push(['Profilfoto',panel.dataset.photo === 'true'],['Sexographie-Eintrag',panel.dataset.bio === 'true']);
+  const missing = checks.filter(([,done]) => !done).map(([label]) => label);
+  const percentage = Math.round(100 * (checks.length - missing.length) / checks.length);
+  document.getElementById('profileCompletionBar').value = percentage;
+  document.getElementById('profileCompletionValue').textContent = percentage + ' %';
+  const details = document.getElementById('profileCompletionMissing');
+  details.textContent = missing.length ? 'Noch offen: ' + missing.join(' · ') : '';
+  details.hidden = !missing.length;
+}
+
 function profileView() {
   const day = dateKey(today);
   const own = state.profileFields.filter(entry => entry.user_id === account.userId);
@@ -1888,6 +1912,11 @@ function profileView() {
         <div class="account-avatar profile-avatar" id="profileAvatarPreview" aria-hidden="true">${account.avatar}</div>
         <div><h2 id="profileHeading" tabindex="-1">Mein Bereich</h2><span class="profile-display-name">${esc(account.displayName)}</span></div>
         <button type="button" id="profilePhotoButton" aria-label="Profilbild" aria-controls="profilePhotoForm" aria-expanded="false"><span id="profilePhotoIcon">📷</span><img id="profileOwnPhoto" alt="" hidden></button>
+      </div>
+      <div id="profileCompletion" style="margin:14px 0">
+        <div class="row"><label for="profileCompletionBar">Profil vollständig</label><output id="profileCompletionValue" aria-live="polite">Wird berechnet …</output></div>
+        <progress id="profileCompletionBar" max="100" style="width:100%;accent-color:#df6687"></progress>
+        <p id="profileCompletionMissing" class="small muted" hidden></p>
       </div>
       <div class="profile-mood-row">
         <output class="profile-mood" id="profileMood">${moodBadge(mood, "Keine Stimmung ausgewählt")}</output>
@@ -2029,6 +2058,7 @@ async function saveProfileFields(event) {
     const changed = new Set(rows.map(row => row.field));
     state.profileFields = [...state.profileFields.filter(entry => entry.user_id !== active.userId || !changed.has(entry.field)), ...rows];
     if (view === "profil") {
+      updateProfileCompletion();
       const moodRow = rows.find(row => row.field === "mood");
       if (moodRow) {
         document.getElementById("profileMood").innerHTML = moodBadge(moodRow.value, "Keine Stimmung ausgewählt");
