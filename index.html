@@ -3316,23 +3316,30 @@ const loveAudio = (() => {
     const part = arrangements[melody.id];
     const beat = 60 / part.tempo;
     const rate = 24000;
-    const buffer = context.createBuffer(1, Math.round(32 * beat * rate), rate);
-    const samples = buffer.getChannelData(0);
+    const buffer = context.createBuffer(2, Math.round(64 * beat * rate), rate);
+    const left = buffer.getChannelData(0);
+    const right = buffer.getChannelData(1);
     const sine = (f,t) => Math.sin(2 * Math.PI * f * t);
     const hz = note => 440 * 2 ** ((note - 69) / 12);
-    function mix(start, duration, sample) {
+    function mix(start, duration, sample, pan = 0) {
       const offset = Math.round(start * rate);
-      for (let i = 0; i < duration * rate; i++) samples[(offset + i) % samples.length] += sample(i/rate);
+      for (let i = 0; i < duration * rate; i++) {
+        const value = sample(i / rate);
+        const index = (offset + i) % left.length;
+        left[index] += value * (1 - Math.max(0, pan));
+        right[index] += value * (1 + Math.min(0, pan));
+      }
     }
     const contour = (t,duration,attack,release) => Math.min(1,t/attack,(duration-t)/release);
-    for (let bar = 0; bar < 8; bar++) {
-      const notes = melody.chords[bar % melody.chords.length];
+    for (let bar = 0; bar < 16; bar++) {
+      const chord = melody.chords[bar % melody.chords.length];
+      const notes = bar >= 8 ? [chord[0],chord[1] + 12,chord[2],chord[3]] : chord;
       const start = bar * 4 * beat;
       const padLength = 4.7 * beat;
-      const padGain = part.voice === 'glass' ? .032 : .015;
+      const padGain = (part.voice === 'glass' ? .032 : .015) * (bar >= 8 ? 1.25 : 1);
       for (const note of notes) {
         const f = hz(note);
-        mix(start,padLength,t => padGain * contour(t,padLength,.52,.64) * (sine(f,t) + .28*sine(f*1.003,t)));
+        mix(start, padLength, t => padGain * contour(t,padLength,.52,.64) * (sine(f,t) + .28*sine(f*1.003,t)), note === notes[0] ? 0 : (note % 2 ? .34 : -.34));
       }
       for (const [step,index,beats] of part.bass) {
         const duration = beats * beat;
@@ -3344,7 +3351,7 @@ const loveAudio = (() => {
         });
       }
       for (const [step,index] of part.lead) {
-        const note = notes[index] + (part.voice === 'industrial' ? 0 : 12) + (bar >= 4 && step > 2 ? 7 : 0);
+        const note = notes[index] + (part.voice === 'industrial' ? 0 : 12) + (bar % 8 >= 4 && step > 2 ? 7 : 0);
         const f = hz(note);
         const duration = (part.voice === 'glass' ? 2.4 : part.voice === 'pluck' ? .48 : 1.1) * beat;
         const sample = t => {
@@ -3354,7 +3361,7 @@ const loveAudio = (() => {
           if (part.voice === 'piano') return .066*envelope*(sine(f,t)+.36*sine(2*f,t)*Math.exp(-4*t)+.2*sine(3.01*f,t)*Math.exp(-12*t));
           return .06*envelope*(sine(f,t)+.29*sine(2*f,t)+.18*sine(4*f,t)*Math.exp(-8*t));
         };
-        mix(start+step*beat,duration,sample);
+        mix(start + step*beat, duration, sample, index % 2 ? .24 : -.24);
         if (part.voice === 'glass' || part.voice === 'keys') mix(start+(step+.75)*beat,duration,t => .28*sample(t));
       }
       for (const step of part.kicks) {
@@ -3381,10 +3388,18 @@ const loveAudio = (() => {
       }
     }
     let peak = 0;
-    for (const sample of samples) peak = Math.max(peak,Math.abs(sample));
-    if (peak > 0) {
-      const level = Math.min(1.6, .64 / peak);
-      for (let i = 0; i < samples.length; i++) samples[i] *= level;
+    const lowCut = 1 - Math.exp(-2 * Math.PI * 48 / rate);
+    for (const channel of [left, right]) {
+      let low = 0;
+      for (let i = 0; i < channel.length; i++) {
+        low += lowCut * (channel[i] - low);
+        channel[i] = Math.tanh((channel[i] - low) * 1.25);
+        peak = Math.max(peak, Math.abs(channel[i]));
+      }
+    }
+    const level = peak > 0 ? Math.min(1.4, .72 / peak) : 1;
+    for (const channel of [left, right]) {
+      for (let i = 0; i < channel.length; i++) channel[i] *= level;
     }
     return buffer;
   }
