@@ -918,13 +918,14 @@ async function syncChatReceipts(active) {
   }
 }
 
-function paintChat(screen, keepPosition = false) {
+function paintChat(screen, keepPosition = false, append = false) {
   const {list, rows, active} = screen;
   const oldHeight = list.scrollHeight;
   const oldTop = list.scrollTop;
   const nearEnd = oldHeight - oldTop - list.clientHeight < 80;
-  const messages = [...rows.values()].sort((a,b) => a.id - b.id);
-  list.innerHTML = messages.map(message => {
+  const last = append ? Number(list.lastElementChild?.dataset.chatMessage ?? 0) : 0;
+  const messages = [...rows.values()].filter(message => !append || Number(message.id) > last).sort((a,b) => a.id - b.id);
+  const markup = messages.map(message => {
     const own = message.user_id === active.userId;
     const id = Number(message.id);
     const isImage = message.kind === "image";
@@ -939,10 +940,12 @@ function paintChat(screen, keepPosition = false) {
       ${isImage && message.body === "Bild" ? "" : `<div class="chat-text">${esc(message.body)}</div>`}
       ${attachment}</li>`;
   }).join("");
+  if (append) list.insertAdjacentHTML("beforeend",markup);
+  else list.innerHTML = markup;
   if (keepPosition) list.scrollTop = oldTop + list.scrollHeight - oldHeight;
   else if (nearEnd) list.scrollTop = list.scrollHeight;
   else list.scrollTop = oldTop;
-  paintChatReceipts(screen, Array.from(screen.receipts, ([id, is_read]) => ({id, is_read})));
+  if (!append) paintChatReceipts(screen, Array.from(screen.receipts, ([id, is_read]) => ({id, is_read})));
   void syncChatReceipts(active);
 }
 
@@ -954,12 +957,18 @@ async function loadChatMessages(screen, older = false) {
     let query = authClient.from("love_chat_messages").select(chatMessageColumns)
       .eq("couple_id", screen.active.coupleId);
     if (older) query = query.lt("id", Math.min(...screen.rows.keys()));
-    const {data,error} = await query.order("id",{ascending:false}).limit(50);
+    const incremental = screen.loaded && !older;
+    if (incremental) query = query.gt('id',screen.fetchedThrough ?? 0);
+    const {data,error} = await query.order('id',{ascending:incremental}).limit(50);
     if (screen !== chatScreen) return;
     if (error) throw error;
     const firstLoad = !screen.loaded;
     const previousCount = screen.rows.size;
-    for (const row of data) screen.rows.set(Number(row.id),row);
+    for (const row of data) {
+      const id = Number(row.id);
+      screen.rows.set(id,row);
+      if (!older) screen.fetchedThrough = Math.max(screen.fetchedThrough ?? 0,id);
+    }
     if (firstLoad || older) screen.canLoadOlder = data.length === 50;
     screen.loaded = true;
     screen.more.hidden = !screen.canLoadOlder;
@@ -1188,20 +1197,26 @@ function showChat(root) {
   screen.channel = authClient.channel("love-chat-" + crypto.randomUUID()).on("postgres_changes",{
     event:"INSERT", schema:"public", table:"love_chat_messages", filter:"couple_id=eq." + account.coupleId
   },({new:row}) => {
-    if (chatScreen !== screen) return;
+    const id = Number(row.id);
+    if (chatScreen !== screen || screen.rows.has(id)) return;
+    const last = Number(screen.list.lastElementChild?.dataset.chatMessage ?? 0);
+    const isNewest = screen.loaded && id > last;
     screen.rows.set(Number(row.id),row);
     screen.connection.textContent = "";
-    paintChat(screen);
+    paintChat(screen, false, isNewest);
   }).subscribe(status => {
-    if (status === "SUBSCRIBED" && chatScreen === screen) void loadChatMessages(screen);
+    screen.realtimeReady = status === "SUBSCRIBED";
+    if (screen.realtimeReady && chatScreen === screen) void loadChatMessages(screen);
   });
   void loadChatMessages(screen);
+  let pollTick = 0;
   screen.poll = setInterval(() => {
+    pollTick++;
     if (!document.hidden && chatScreen === screen) {
-      void loadChatMessages(screen);
-      void syncChatReceipts(screen.active);
+      if (!screen.realtimeReady || pollTick % 3 === 0) void loadChatMessages(screen);
+      if (pollTick % 3 === 0) void syncChatReceipts(screen.active);
     }
-  },12000);
+  },4000);
 }
 
 const games = {
