@@ -3276,11 +3276,11 @@ render();
 const loveAudio = (() => {
   const key = 'love-pain-audio';
   const melodies = [
-    {id:'velvet', name:'Dunkler Samt', tempo:76, chords:[[50,57,60,64],[46,53,57,60],[45,52,55,60],[48,55,58,62]]},
-    {id:'noir', name:'Mitternacht', tempo:63, chords:[[45,52,55,59],[41,48,52,55],[43,50,53,57],[40,47,51,55]]},
-    {id:'pulse', name:'Karmesinpuls', tempo:92, chords:[[48,55,58,63],[46,53,56,60],[44,51,55,60],[43,50,53,59]]},
-    {id:'gold', name:'Gold im Dunkeln', tempo:70, chords:[[53,60,64,69],[50,57,60,65],[46,53,57,62],[48,55,59,64]]},
-    {id:'smoke', name:'Rauch und Rose', tempo:82, chords:[[47,54,57,62],[43,50,54,59],[50,57,60,66],[45,52,56,60]]}
+    {id:'velvet', name:'Dunkler Samt · Trip-Hop', chords:[[50,57,60,64],[46,53,57,60],[45,52,55,60],[48,55,58,62]]},
+    {id:'noir', name:'Mitternacht · Ambient', chords:[[45,52,55,59],[41,48,52,55],[43,50,53,57],[40,47,51,55]]},
+    {id:'pulse', name:'Karmesinpuls · Techno', chords:[[48,55,58,63],[46,53,56,60],[44,51,55,60],[43,50,53,59]]},
+    {id:'gold', name:'Gold im Dunkeln · Jazz-Lounge', chords:[[53,60,64,69],[50,57,60,65],[46,53,57,62],[48,55,59,64]]},
+    {id:'smoke', name:'Rauch und Rose · Industrial', chords:[[47,54,57,62],[43,50,54,59],[50,57,60,66],[45,52,56,60]]}
   ];
   let options = {music:false, effects:true, volume:32, melody:'velvet'};
   try { options = {...options, ...JSON.parse(localStorage.getItem(key))}; } catch {}
@@ -3306,55 +3306,77 @@ const loveAudio = (() => {
   }
   function makeTrack() {
     const melody = melodies.find(item => item.id === options.melody) ?? melodies[0];
-    const beat = 60 / melody.tempo;
+    const arrangements = {
+      velvet: {tempo:78, kicks:[0,2.5], snares:[1,3], bass:[[0,0,1.1],[1.75,0,.4],[2.5,1,.65]], lead:[[.75,2],[2.25,3],[3.5,2]], voice:'keys'},
+      noir: {tempo:60, kicks:[], snares:[], bass:[[0,0,3.6]], lead:[[.5,3],[2.5,2]], voice:'glass'},
+      pulse: {tempo:115, kicks:[0,1,2,3], snares:[1,3], bass:[[.5,0,.34],[1.5,0,.34],[2.5,1,.34],[3.5,0,.34]], lead:[[.25,2],[1.75,3],[2.75,1]], voice:'pluck'},
+      gold: {tempo:83, kicks:[0,2], snares:[1,3], bass:[[0,0,.62],[1,1,.55],[2.08,2,.55],[3,1,.58]], lead:[[.17,2],[.83,3],[1.58,2],[2.5,1],[3.16,3]], voice:'piano'},
+      smoke: {tempo:99, kicks:[0,1.75,2.75], snares:[1.5,3.25], bass:[[0,0,.88],[1.75,1,.53],[2.75,0,.85]], lead:[[.5,0],[2,2],[3.5,1]], voice:'industrial'}
+    };
+    const part = arrangements[melody.id];
+    const beat = 60 / part.tempo;
     const rate = 24000;
     const buffer = context.createBuffer(1, Math.round(32 * beat * rate), rate);
     const samples = buffer.getChannelData(0);
-    const chords = [...melody.chords, ...melody.chords];
-    const groove = {
-      velvet: {kicks:[0,2.5], hats:[.5,2.75,3.5], backbeat:[1,3], kick:.26, hat:.018, lead:.035, leadOctave:12},
-      noir: {kicks:[0,2], hats:[1.5,3.5], backbeat:[3], kick:.18, hat:.012, lead:.042, leadOctave:0},
-      pulse: {kicks:[0,1,2,3], hats:[.5,1.5,2.5,3.5], backbeat:[1,3], kick:.28, hat:.021, lead:.028, leadOctave:12},
-      gold: {kicks:[0,2.25], hats:[.75,1.5,3.5], backbeat:[1,3], kick:.22, hat:.015, lead:.052, leadOctave:0},
-      smoke: {kicks:[0,1.75,2.75], hats:[.5,1.5,3.25,3.75], backbeat:[2], kick:.25, hat:.021, lead:.032, leadOctave:12}
-    }[melody.id];
-    const sine = (frequency,t) => Math.sin(2 * Math.PI * frequency * t);
+    const sine = (f,t) => Math.sin(2 * Math.PI * f * t);
     const hz = note => 440 * 2 ** ((note - 69) / 12);
     function mix(start, duration, sample) {
       const offset = Math.round(start * rate);
-      for (let i=0; i<duration*rate; i++) samples[(offset+i)%samples.length] += sample(i/rate);
+      for (let i = 0; i < duration * rate; i++) samples[(offset + i) % samples.length] += sample(i/rate);
     }
-    chords.forEach((notes,bar) => {
+    const contour = (t,duration,attack,release) => Math.min(1,t/attack,(duration-t)/release);
+    for (let bar = 0; bar < 8; bar++) {
+      const notes = melody.chords[bar % melody.chords.length];
       const start = bar * 4 * beat;
-      for (const note of notes) mix(start, 4.6 * beat, t => .027 * Math.min(t/.42, 1, (4.6*beat-t)/.64) * (sine(hz(note),t)+.22*sine(hz(note)*1.004,t)));
-      for (const [step,note] of [[0,notes[0]],[1.75,notes[0]],[2.5,notes[1]],[3.5,notes[0]]]) {
-        mix(start+step*beat,.47*beat,t => .24*Math.min(t/.014,1,(.47*beat-t)/.05)*Math.exp(-6*t)*sine(hz(note-24),t));
+      const padLength = 4.7 * beat;
+      const padGain = part.voice === 'glass' ? .032 : .015;
+      for (const note of notes) {
+        const f = hz(note);
+        mix(start,padLength,t => padGain * contour(t,padLength,.52,.64) * (sine(f,t) + .28*sine(f*1.003,t)));
       }
-      for (const [step,note] of [[1.5,notes[bar < 4 ? 2 : 1]],[3.25,notes[3]]]) {
-        const lead = (t, gain) => gain*Math.min(t/.04,1,(beat-t)/.09)*Math.exp(-4*t)*(sine(hz(note + groove.leadOctave),t)+.22*sine(hz(note + groove.leadOctave)*2,t));
-        mix(start+step*beat,beat,t => lead(t,groove.lead));
-        mix(start+(step+.75)*beat,beat,t => lead(t,groove.lead*.31));
+      for (const [step,index,beats] of part.bass) {
+        const duration = beats * beat;
+        const f = hz(notes[index]-24);
+        mix(start+step*beat,duration,t => .22*contour(t,duration,.014,.075)*(sine(f,t)+.21*sine(f*2,t)+.07*sine(f*3,t))*Math.exp(-t/(duration*1.4)));
       }
-      for (const step of groove.kicks) {
-        mix(start+step*beat,.28,t => groove.kick*Math.exp(-17*t)*Math.min(t/.006,1)*sine(1,43*t+1.6*(1-Math.exp(-42*t))));
+      for (const [step,index] of part.lead) {
+        const note = notes[index] + (part.voice === 'industrial' ? 0 : 12) + (bar >= 4 && step > 2 ? 7 : 0);
+        const f = hz(note);
+        const duration = (part.voice === 'glass' ? 2.4 : part.voice === 'pluck' ? .48 : 1.1) * beat;
+        const sample = t => {
+          const envelope = contour(t,duration,part.voice === 'glass' ? .23 : .013,.07) * Math.exp(-2.7*t/duration);
+          if (part.voice === 'glass') return .055*envelope*(sine(f,t)+.3*sine(2.01*f,t)+.16*sine(3.23*f,t));
+          if (part.voice === 'industrial') return .045*envelope*(sine(f,t)+.5*sine(3*f,t)+.28*sine(5*f,t));
+          if (part.voice === 'piano') return .066*envelope*(sine(f,t)+.36*sine(2*f,t)*Math.exp(-4*t)+.2*sine(3.01*f,t)*Math.exp(-12*t));
+          return .06*envelope*(sine(f,t)+.29*sine(2*f,t)+.18*sine(4*f,t)*Math.exp(-8*t));
+        };
+        mix(start+step*beat,duration,sample);
+        if (part.voice === 'glass' || part.voice === 'keys') mix(start+(step+.75)*beat,duration,t => .28*sample(t));
       }
-      for (const step of groove.hats) {
-        let previousNoise = 0;
-        mix(start + step*beat, .065, t => {
-          const noise = Math.random()*2-1;
-          const shimmer = noise - previousNoise;
-          previousNoise = noise;
-          return groove.hat * shimmer * Math.min(t/.003,1) * Math.exp(-70*t);
+      for (const step of part.kicks) mix(start+step*beat,.26,t => .28*Math.exp(-19*t)*Math.min(t/.005,1)*sine(1,44*t+1.5*(1-Math.exp(-42*t))));
+      for (const step of part.snares) {
+        let noise = 0;
+        mix(start+step*beat,.17,t => {
+          noise += .29*((Math.random()*2-1)-noise);
+          return (.16*noise+.027*sine(174,t))*Math.min(t/.006,1)*Math.exp(-24*t);
         });
       }
-      for (const step of groove.backbeat) {
-        let warmth = 0;
-        mix(start + step*beat, .19, t => {
-          warmth += .23 * ((Math.random()*2-1) - warmth);
-          return (.11*warmth + .027*sine(173,t)) * Math.min(t/.008,1) * Math.exp(-25*t);
-        });
+      if (part.kicks.length) {
+        const hats = part.voice === 'piano' ? [.67,1.67,2.67,3.67] : [.5,1.5,2.5,3.5];
+        for (const step of hats) {
+          let previous = 0;
+          mix(start+step*beat,.07,t => {
+            const next = Math.random()*2-1;
+            const bright = next-previous;
+            previous = next;
+            return .025*bright*Math.min(t/.004,1)*Math.exp(-64*t);
+          });
+        }
       }
-    });
+    }
+    let peak = 0;
+    for (const sample of samples) peak = Math.max(peak,Math.abs(sample));
+    if (peak > 0) for (let i = 0; i < samples.length; i++) samples[i] *= .72/peak;
     return buffer;
   }
   async function syncMusic() {
@@ -3382,13 +3404,14 @@ const loveAudio = (() => {
       const rate = 24000;
       const clip = context.createBuffer(1,Math.round(rate*.85),rate);
       const samples = clip.getChannelData(0);
-       let phase = 0;
       for (let i = 0; i < samples.length; i++) {
         const t = i / rate;
-        const noise = Math.random() * 2 - 1;
-        const envelope = Math.pow(Math.sin(Math.PI * t / .85), 2);
-        phase += 2 * Math.PI * (235 + 44 * Math.sin(Math.PI * t / .85) - 32 * t + 5 * Math.sin(34 * t)) / rate;
-        samples[i] = envelope * (.22 * Math.sin(phase) + .075 * Math.sin(2 * phase) + .045 * Math.sin(3 * phase) + .045 * noise);
+        const fade = Math.min(t / .004, 1, (.85 - t) / .04);
+        samples[i] = fade * (
+          .56 * Math.sin(2 * Math.PI * 1340 * t) * Math.exp(-5.5 * t) +
+          .24 * Math.sin(2 * Math.PI * 2017 * t) * Math.exp(-10 * t) +
+          .14 * Math.sin(2 * Math.PI * 3190 * t) * Math.exp(-17 * t)
+        );
       }
       const sound = context.createBufferSource();
       const gain = context.createGain();
