@@ -1895,9 +1895,20 @@ function profileView() {
       </nav>
     </div>
     <section class="panel" data-profile-section id="profile-options" aria-label="Profil und Stimmung" tabindex="-1" hidden>
-      <fieldset>
+      <fieldset class="profile-mood-field">
         <legend>Ton</legend>
-        <label class="toy-option"><input type="checkbox" role="switch" ${loveAudio.options.music ? "checked" : ""} onchange="loveAudio.set('music',this.checked)"> Hintergrundmusik</label>
+        <details class="panel" style="margin:10px 0 14px">
+          <summary>Clubtracks auf Spotify</summary>
+          <div class="actions">
+            <button type="button" data-club-embed="track/6zhNCZ3p3vBuA473oVccdz" onclick="loveAudio.openClub(this)">Gesaffelstein · Pursuit</button>
+            <button type="button" data-club-embed="album/4JZ8OUM8sXzmz4ZuXiDZoZ" onclick="loveAudio.openClub(this)">Charlotte de Witte · Selected EP</button>
+            <button type="button" data-club-embed="track/0WsROU8CJrMWBukK5IMs4y" onclick="loveAudio.openClub(this)">I Hate Models · Daydream</button>
+            <button type="button" data-club-embed="track/1eV81a6H4xDdpi8r2C4tQT" onclick="loveAudio.openClub(this)">Boris Brejcha feat. Laura Korinth · Gravity</button>
+            <button type="button" data-club-embed="track/4TFeWa8qjlyiRJRdb6bC2m" onclick="loveAudio.openClub(this)">Reinier Zonneveld · Things We Might Have Said</button>
+          </div>
+          <div id="loveClubPlayer" style="margin-top:12px" hidden></div>
+        </details>
+        <label class="toy-option"><input id="loveMusicToggle" type="checkbox" role="switch" ${loveAudio.options.music ? "checked" : ""} onchange="if(this.checked){const player=document.getElementById('loveClubPlayer');player.replaceChildren();player.hidden=true;}loveAudio.set('music',this.checked)"> Hintergrundmusik</label>
         <fieldset class="profile-mood-field" style="margin:14px 0">
           <legend>Melodie</legend>
           <div class="mood-chips">
@@ -3425,7 +3436,22 @@ const loveAudio = (() => {
   document.addEventListener('visibilitychange', syncMusic);
   document.addEventListener('click', syncMusic);
   new MutationObserver(syncMusic).observe(document.body,{attributes:true,attributeFilter:['class']});
-  return {options,set,melodies};
+  function openClub(button) {
+    const host = document.getElementById('loveClubPlayer');
+    if (!host) return;
+    set('music', false);
+    const musicToggle = document.getElementById('loveMusicToggle');
+    if (musicToggle) musicToggle.checked = false;
+    const frame = document.createElement('iframe');
+    frame.title = button.textContent.trim() + ' auf Spotify';
+    frame.src = 'https://open.spotify.com/embed/' + button.dataset.clubEmbed + '?theme=0';
+    frame.allow = 'encrypted-media; fullscreen; picture-in-picture';
+    frame.referrerPolicy = 'no-referrer';
+    frame.style.cssText = 'width:100%;height:152px;border:0;border-radius:12px';
+    host.replaceChildren(frame);
+    host.hidden = false;
+  }
+  return {options,set,melodies,openClub};
 })();
 </script>
 </body></html>
