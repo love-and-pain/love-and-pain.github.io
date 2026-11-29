@@ -1907,7 +1907,7 @@ function profileView() {
             </label>`).join('')}
           </div>
         </fieldset>
-        <label class="toy-option"><input type="checkbox" role="switch" ${loveAudio.options.effects ? "checked" : ""} onchange="loveAudio.set('effects',this.checked)"> Sound beim Eintreten</label>
+        
         <label for="loveAudioVolume">Lautstärke</label>
         <input type="range" id="loveAudioVolume" min="0" max="100" value="${Math.min(100,Math.max(0,Number(loveAudio.options.volume)||0))}" oninput="loveAudio.set('volume',Number(this.value))">
       </fieldset>
@@ -3282,7 +3282,7 @@ const loveAudio = (() => {
     {id:'gold', name:'Gold im Dunkeln · Jazz-Lounge', chords:[[53,60,64,69],[50,57,60,65],[46,53,57,62],[48,55,59,64]]},
     {id:'smoke', name:'Rauch und Rose · Industrial', chords:[[47,54,57,62],[43,50,54,59],[50,57,60,66],[45,52,56,60]]}
   ];
-  let options = {music:false, effects:true, volume:32, melody:'velvet'};
+  let options = {music:false, volume:32, melody:'velvet'};
   try { options = {...options, ...JSON.parse(localStorage.getItem(key))}; } catch {}
   let context, track, source, volume;
   const signedIn = () => document.body.classList.contains('app-signed-in');
@@ -3336,8 +3336,12 @@ const loveAudio = (() => {
       }
       for (const [step,index,beats] of part.bass) {
         const duration = beats * beat;
-        const f = hz(notes[index]-24);
-        mix(start+step*beat,duration,t => .22*contour(t,duration,.014,.075)*(sine(f,t)+.21*sine(f*2,t)+.07*sine(f*3,t))*Math.exp(-t/(duration*1.4)));
+        const f = hz(notes[index]-12);
+        mix(start + step*beat, duration, t => {
+          const envelope = contour(t,duration,.028,.095) * Math.exp(-t/(duration*1.15));
+          const harmonics = .74*sine(f,t) + .31*sine(f*2,t)*Math.exp(-3*t) + .09*sine(f*3,t)*Math.exp(-6*t);
+          return .14 * envelope * harmonics;
+        });
       }
       for (const [step,index] of part.lead) {
         const note = notes[index] + (part.voice === 'industrial' ? 0 : 12) + (bar >= 4 && step > 2 ? 7 : 0);
@@ -3353,7 +3357,9 @@ const loveAudio = (() => {
         mix(start+step*beat,duration,sample);
         if (part.voice === 'glass' || part.voice === 'keys') mix(start+(step+.75)*beat,duration,t => .28*sample(t));
       }
-      for (const step of part.kicks) mix(start+step*beat,.26,t => .28*Math.exp(-19*t)*Math.min(t/.005,1)*sine(1,44*t+1.5*(1-Math.exp(-42*t))));
+      for (const step of part.kicks) {
+        mix(start + step*beat, .22, t => .185 * contour(t,.22,.007,.04) * Math.exp(-23*t) * sine(1,56*t+1.2*(1-Math.exp(-46*t))));
+      }
       for (const step of part.snares) {
         let noise = 0;
         mix(start+step*beat,.17,t => {
@@ -3376,7 +3382,10 @@ const loveAudio = (() => {
     }
     let peak = 0;
     for (const sample of samples) peak = Math.max(peak,Math.abs(sample));
-    if (peak > 0) for (let i = 0; i < samples.length; i++) samples[i] *= .72/peak;
+    if (peak > 0) {
+      const level = Math.min(1.6, .64 / peak);
+      for (let i = 0; i < samples.length; i++) samples[i] *= level;
+    }
     return buffer;
   }
   async function syncMusic() {
@@ -3397,33 +3406,7 @@ const loveAudio = (() => {
       source.start();
     } catch {}
   }
-  async function playEntrance() {
-    if (!options.effects) return;
-    try {
-      if (!(await ready())) return;
-      const rate = 24000;
-      const clip = context.createBuffer(1,Math.round(rate*.85),rate);
-      const samples = clip.getChannelData(0);
-      for (let i = 0; i < samples.length; i++) {
-        const t = i / rate;
-        const fade = Math.min(t / .004, 1, (.85 - t) / .04);
-        samples[i] = fade * (
-          .56 * Math.sin(2 * Math.PI * 1340 * t) * Math.exp(-5.5 * t) +
-          .24 * Math.sin(2 * Math.PI * 2017 * t) * Math.exp(-10 * t) +
-          .14 * Math.sin(2 * Math.PI * 3190 * t) * Math.exp(-17 * t)
-        );
-      }
-      const sound = context.createBufferSource();
-      const gain = context.createGain();
-      gain.gain.value = .28 * options.volume / 32;
-      sound.buffer = clip;
-      sound.connect(gain);
-      gain.connect(context.destination);
-      sound.onended = () => gain.disconnect();
-      sound.start();
-    } catch {}
-  }
-  document.getElementById('enterButton').addEventListener('click', playEntrance, {capture:true});
+
   document.addEventListener('visibilitychange', syncMusic);
   document.addEventListener('click', syncMusic);
   new MutationObserver(syncMusic).observe(document.body,{attributes:true,attributeFilter:['class']});
