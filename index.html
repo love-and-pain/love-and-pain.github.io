@@ -1906,9 +1906,9 @@ function profileView() {
             <button type="button" data-club-embed="track/1eV81a6H4xDdpi8r2C4tQT" onclick="loveAudio.openClub(this)">Boris Brejcha feat. Laura Korinth · Gravity</button>
             <button type="button" data-club-embed="track/4TFeWa8qjlyiRJRdb6bC2m" onclick="loveAudio.openClub(this)">Reinier Zonneveld · Things We Might Have Said</button>
           </div>
-          <div id="loveClubPlayer" style="margin-top:12px" hidden></div>
+          
         </details>
-        <label class="toy-option"><input id="loveMusicToggle" type="checkbox" role="switch" ${loveAudio.options.music ? "checked" : ""} onchange="if(this.checked){const player=document.getElementById('loveClubPlayer');player.replaceChildren();player.hidden=true;}loveAudio.set('music',this.checked)"> Hintergrundmusik</label>
+        <label class="toy-option"><input id="loveMusicToggle" type="checkbox" role="switch" ${loveAudio.options.music ? "checked" : ""} onchange="if(this.checked)loveAudio.closeClub();loveAudio.set('music',this.checked)"> Hintergrundmusik</label>
         <fieldset class="profile-mood-field" style="margin:14px 0">
           <legend>Melodie</legend>
           <div class="mood-chips">
@@ -3435,7 +3435,16 @@ const loveAudio = (() => {
 
   document.addEventListener('visibilitychange', syncMusic);
   document.addEventListener('click', syncMusic);
-  new MutationObserver(syncMusic).observe(document.body,{attributes:true,attributeFilter:['class']});
+  new MutationObserver(() => {
+    if (!signedIn()) closeClub();
+    void syncMusic();
+  }).observe(document.body,{attributes:true,attributeFilter:['class']});
+  function closeClub() {
+    const dock = document.getElementById('loveClubDock');
+    if (!dock || dock.hidden) return;
+    document.getElementById('loveClubPlayer').replaceChildren();
+    dock.hidden = true;
+  }
   function openClub(button) {
     const host = document.getElementById('loveClubPlayer');
     if (!host) return;
@@ -3449,9 +3458,24 @@ const loveAudio = (() => {
     frame.referrerPolicy = 'no-referrer';
     frame.style.cssText = 'width:100%;height:152px;border:0;border-radius:12px';
     host.replaceChildren(frame);
-    host.hidden = false;
+    const dock = document.getElementById('loveClubDock');
+    dock.hidden = false;
+    dock.open = true;
   }
-  return {options,set,melodies,openClub};
+  return {options,set,melodies,openClub,closeClub};
 })();
 </script>
+<style>
+#loveClubDock{position:fixed;z-index:25;inset:auto 12px max(12px,env(safe-area-inset-bottom));width:min(490px,calc(100% - 24px));margin:0 auto;padding:10px 12px;background:#1a1018;border:1px solid #794050;border-radius:16px;color:#fff4f1;box-shadow:0 9px 30px #0009}
+#loveClubDock[hidden]{display:none}
+#loveClubDock summary{cursor:pointer;color:#d9b887;padding:6px 0;min-height:36px}
+#loveClubPlayer iframe{display:block}
+body:has(#loveClubDock:not([hidden])) #appMain{padding-bottom:145px}
+body:has(#loveClubDock[open]:not([hidden])) #appMain{padding-bottom:310px}
+</style>
+<details id="loveClubDock" hidden>
+  <summary>Spotify-Player</summary>
+  <div id="loveClubPlayer"></div>
+  <button class="ghost" type="button" onclick="loveAudio.closeClub()" style="margin-top:6px">Player schließen</button>
+</details>
 </body></html>
