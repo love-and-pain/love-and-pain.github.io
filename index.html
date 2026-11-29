@@ -1788,6 +1788,16 @@ function mountProfileItems() {
   })();
 }
 
+function partnerLastOnline(presence) {
+  if (presence?.partner_online) return 'Jetzt online';
+  const stamp = Date.parse(presence?.partner_last_seen);
+  if (!Number.isFinite(stamp)) return 'Zuletzt online: unbekannt';
+  const time = new Intl.DateTimeFormat('de-DE', {
+    dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Berlin'
+  }).format(stamp);
+  return 'Zuletzt online: ' + time + ' Uhr';
+}
+
 async function showPartnerProfile(root) {
   const active = account;
   const name = active.displayName === "Patrick" ? "Theresa" : "Patrick";
@@ -1796,7 +1806,7 @@ async function showPartnerProfile(root) {
     <div class="profile-hero">
       <div class="profile-hero-row">
         <span class="account-avatar profile-avatar" aria-hidden="true">${esc(avatar)}</span>
-        <div><h2 id="partnerProfileHeading" tabindex="-1">${name}</h2></div>
+        <div><h2 id="partnerProfileHeading" tabindex="-1">${name}</h2><div id="partnerLastOnline" class="small muted">${esc(partnerLastOnline(active.partnerPresence))}</div></div>
         <img id="partnerProfilePhoto" alt="Freigegebenes Profilbild" hidden>
       </div>
     </div>
@@ -3082,7 +3092,7 @@ render();
     if (!chatScreen) void syncChatReceipts(active);
     try {
       const [{data,error}, moods] = await Promise.all([
-        authClient.rpc("love_presence_ping",{p_couple_id:active.coupleId}),
+        authClient.rpc("love_presence_with_last_seen",{p_couple_id:active.coupleId}),
         authClient.from("love_profile_fields").select("user_id,field,value,shared,mood_on")
           .eq("couple_id", active.coupleId).eq("field", "mood").eq("shared", true)
           .neq("user_id", active.userId).eq("mood_on", dateKey(berlinCalendarDate()))
@@ -3090,6 +3100,9 @@ render();
       if (active !== account) return;
       if (error) throw error;
       showPartnerStatus(data[0]);
+      active.partnerPresence = data[0] ?? null;
+      const statusLine = document.getElementById('partnerLastOnline');
+      if (statusLine) statusLine.textContent = partnerLastOnline(active.partnerPresence);
       if (!moods.error) {
         state.profileFields = state.profileFields.filter(entry => entry.field !== "mood" || entry.user_id === active.userId).concat(moods.data);
         updateAccountMoods();
