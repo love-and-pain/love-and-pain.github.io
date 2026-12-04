@@ -620,7 +620,7 @@ function berlinCalendarDate() {
 let today = berlinCalendarDate();
 // Keep the existing d0 activity and its saved selections together on a fixed date.
 const start = new Date(2026, 10, 26);
-const categories=["Romantik","Zärtlichkeiten","Oral","Anal","BDSM","Spanking","Fesseln","Intensiv","Massage","Selbstbefriedigung","Outdoor"];
+const categories=["Romantik","Zärtlichkeiten","Oral","Anal","BDSM","Spanking","Fesseln","Intensiv","Massage","Selbstbefriedigung","Verführung","Outdoor"];
 let days = [], outdoorIdeas = [], state = null, account = null;
 let view = "start", selected = 0, monthOffset = 0;
 let randomSelection = null;
@@ -760,7 +760,7 @@ function releasedDays() {
 function allIdeas(){return [...releasedDays(),...state.custom,...outdoorIdeas]}
 function ideaById(id){return allIdeas().find(x=>x.id===id)}
 
-const categoryIcons={"Romantik":"❤️","Zärtlichkeiten":"🥰","Oral":"👄","Anal":"🍑","BDSM":"⛓️","Spanking":"🔥","Fesseln":"🔗","Intensiv":"⚡","Massage":"💆","Selbstbefriedigung":"💋","Outdoor":"🌙"};
+const categoryIcons={"Romantik":"❤️","Zärtlichkeiten":"🥰","Oral":"👄","Anal":"🍑","BDSM":"⛓️","Spanking":"🔥","Fesseln":"🔗","Intensiv":"⚡","Massage":"💆","Selbstbefriedigung":"💋","Verführung":"🫦","Outdoor":"🌙"};
 function categoryTag(cat){return `<span class="tag">${categoryIcons[cat]||"•"} ${esc(cat)}</span>`;}
 function categoriesView() {
   const cards = [
@@ -774,6 +774,7 @@ function categoriesView() {
     ["⚡","Intensiv","Nur mit klarer Absprache","kalender","Intensiv"],
     ["💆","Massage","Entspannung und Berührung","kalender","Massage"],
     ["💋","Selbstbefriedigung","Eigene und gemeinsame Wünsche","kalender","Selbstbefriedigung"],
+    ["🫦","Verführung","Freche Überraschungen für euch zwei","kategorien","Verführung"],
     ["🌙","Outdoor","Freiwillige Wochenendideen","outdoor"],
     ["☆","Favoriten","Eure gemerkten Ideen","favoriten"],
     ["🔒","Privatbereich","Persönliche Listen","listen"]
