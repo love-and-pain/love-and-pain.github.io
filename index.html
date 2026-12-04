@@ -2780,15 +2780,19 @@ for (let n = 1; n <= count; n++) {
   const hasPlan = state.plans.some(plan => plan.scheduled_on === dateKey(dayDate));
   const dayLabel = [fmt(dayDate), hasPlan ? "Gemeinsamer Termin" : "", future ? "Aktivität noch verdeckt" : "", marked ? "Periode" : ""].filter(Boolean).join(" · ");
   html += `<button class="day ${future ? "future" : ""} ${hasPlan ? "has-plan" : ""} ${marked ? "period" : ""}
-    ${available && idx === selected ? "selected" : ""} ${available && state.done.includes(days[idx].id) ? "done" : ""}
+    ${idx === selected ? "selected" : ""} ${available && state.done.includes(days[idx].id) ? "done" : ""}
     ${available && idx === calendarIndex(today) ? "today" : ""}" aria-label="${dayLabel}"
-    ${available ? `onclick="selectDay(${idx})"` : "disabled"}>${n}<span class="day-cat-icon">${icon}</span></button>`;
+    ${!overviewOnly || available ? `onclick="selectDay(${idx})"` : "disabled"}>${n}<span class="day-cat-icon">${icon}</span></button>`;
 }
 html+=`</div><div class="small" style="margin-top:10px">Heute und vergangene Tage sind geöffnet. Künftige Tage zeigen das Kategorie-Symbol.${state.periods.length ? " · Rosa Linie = Periode" : ""}</div></div>`;
 if (overviewOnly) return html + upcomingPlansOverview();
 html+=planningPanel(first);
 if (selected === calendarIndex(today)) html += `<div id="moodDailyAnchor">${moodDailySuggestion()}</div>`;
-if (!isReleased(selected)) return html + periodView(d) + mutualInterestsView();
+if (!isReleased(selected)) {
+  const message = days[selected] ? "Die Aktivität wird an diesem Tag freigeschaltet." : "Für diesen Tag ist keine tägliche Aktivität hinterlegt.";
+  return html + `<section class="panel"><h2>${esc(fmt(d))}</h2><p class="muted">${message}</p></section>`
+    + periodView(d) + mutualInterestsView();
+}
 let idea=days[selected];
 html+=`<div class="panel"><div class="small">${fmt(d)} · Tag ${selected+1} von 365</div><h2 style="margin-top:5px">Eure Idee des Tages</h2>${categoryTag(idea.cat)}<div class="idea"><h3>${esc(idea.text)}</h3></div><div class="detail-card"><span class="detail-label">👥 Wer macht was?</span><strong>${esc(idea.roles)}</strong></div><div class="detail-grid"><div class="detail-card"><span class="detail-label">⏱ Zeit einplanen</span><strong>${esc(idea.duration)}</strong></div><div class="detail-card"><span class="detail-label">⚡ Intensität</span><strong>${esc(idea.level)}</strong></div></div><div class="detail-card"><span class="detail-label">🧰 Benötigte Utensilien / Vorbereitung</span><ul class="materials">${idea.materials.map(x=>`<li>${esc(x)}</li>`).join("")}</ul></div><p class="small">Die Angaben sind Vorschläge. Passt Dauer und Material gemeinsam an; Zustimmung, Grenzen und jederzeitige Pause haben Vorrang.</p><label class="checkline"><input type="checkbox" ${state.done.includes(idea.id)?"checked":""} onchange="toggleDone('${idea.id}',this.checked)"> Als erledigt markieren</label><div class="actions"><button class="primary" onclick="toggleFav('${idea.id}')">${state.favs.includes(idea.id)?"★ Favorit entfernen":"☆ Als Favorit speichern"}</button><button onclick="goView('zufall')">🎲 Zufallsgenerator</button></div><div class="actions"><button class="ghost" onclick="addToList('${idea.id}')">+ Meine Wunschliste</button></div></div>`;
 html+=`<div class="panel">${ratingView(idea.id)}</div>`;
@@ -2859,7 +2863,7 @@ function customView(){return `<div class="panel"><h2>Eigene Idee hinzufügen</h2
 function changeMonth(n){monthOffset+=n;render()}
 function selectDay(i) {
   today = berlinCalendarDate();
-  if (!isReleased(i)) return;
+  if (!Number.isInteger(i) || (view === "start" && !isReleased(i))) return;
   selected = i;
   if (view === "start") view = "kalender";
   monthOffset = 0;
