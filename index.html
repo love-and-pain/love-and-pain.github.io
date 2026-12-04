@@ -525,7 +525,8 @@ body.app-signed-in::before {
 #partnerAvatar{padding:0;cursor:pointer}
 #partnerProfilePhoto{width:58px;height:58px;object-fit:cover;border-radius:50%;border:1px solid #783346}
 #partnerProfileContent details{margin-top:8px;padding:10px;border:1px solid #783346;border-radius:12px}
-#partnerProfileContent summary{color:var(--gold);cursor:pointer;overflow-wrap:anywhere}
+.profile-shared > summary,#partnerProfileContent summary{color:var(--gold);cursor:pointer;overflow-wrap:anywhere}
+.home-actions > details[open]:has(> [data-catalog-category]){grid-column:1 / -1}
 #partnerProfileContent p,#partnerProfileContent dd{white-space:pre-wrap;overflow-wrap:anywhere}
 </style>
 </head>
@@ -769,8 +770,13 @@ function categoriesView() {
     ["🔒","Privatbereich","Persönliche Listen","listen"]
   ];
   return `<h2>Kategorien</h2>
-  <div class="home-actions">${cards.map(c=>`<button class="home-card" onclick="goView('${c[3]}',${c[4]?`'${c[4]}'`:"null"})">
-    <span class="home-icon">${c[0]}</span><strong>${c[1]}</strong><small>${c[2]}</small></button>`).join("")}</div>
+  <div class="home-actions">${cards.map(c => {
+    const category = c[4] || (c[3] === "outdoor" ? "Outdoor" : null);
+    const label = `<span class="home-icon">${c[0]}</span><strong>${c[1]}</strong><small>${c[2]}</small>`;
+    return category
+      ? `<details><summary class="home-card">${label}</summary><div class="panel" data-catalog-category="${category}"></div></details>`
+      : `<button class="home-card" onclick="goView('${c[3]}')">${label}</button>`;
+  }).join("")}</div>
   <div class="panel"><h2>Schichtmodell</h2><p class="muted">Der Wochenrhythmus wechselt in dieser Reihenfolge: Nacht → Spät → Früh. Frühschicht: Mo–Fr, 06:00–14:00 · Spätschicht: Mo–Fr, 14:00–22:00 · Nachtschicht: fünf Nächte von So 22:00 bis Fr 06:00; die letzte Schicht läuft Do 22:00–Fr 06:00. Wochenendarbeit bleibt freiwillig.</p></div>
   `;
 }
@@ -803,7 +809,17 @@ if (view === "chat") {
 closeChat();
 const openPickers = new Set([...root.querySelectorAll("details[data-toy-picker][open]")].map(picker => picker.dataset.toyPicker));
 const focusedToy = document.activeElement?.matches("input[data-toy-choice]") ? document.activeElement : null;
-if(view==="kategorien") root.innerHTML=categoriesView();
+if (view === "kategorien") {
+  root.innerHTML = categoriesView();
+  root.querySelectorAll("[data-catalog-category]").forEach(list => {
+    list.parentElement.addEventListener("toggle", () => {
+      if (!list.parentElement.open || list.hasChildNodes()) return;
+      const ideas = randomActivities().filter(idea => idea.cat === list.dataset.catalogCategory);
+      list.innerHTML = ideas.map(idea => `<article class="listitem">${activityDetails(idea)}</article>`).join("")
+        || '<p class="muted">Keine Aktivitäten in dieser Kategorie.</p>';
+    });
+  });
+}
 if(view==="kalender") root.innerHTML=calendarView();
 if(view==="listen") root.innerHTML=listView();
 if(view==="favoriten") root.innerHTML=favView();
@@ -1817,7 +1833,7 @@ function partnerLastOnline(presence) {
   return 'Zuletzt online: ' + time + ' Uhr';
 }
 
-async function showPartnerProfile(root) {
+function showPartnerProfile(root) {
   const active = account;
   const name = active.displayName === "Patrick" ? "Theresa" : "Patrick";
   const avatar = profileAvatar(document.getElementById("partnerAvatar")?.textContent);
@@ -1826,28 +1842,41 @@ async function showPartnerProfile(root) {
       <div class="profile-hero-row">
         <span class="account-avatar profile-avatar" aria-hidden="true">${esc(avatar)}</span>
         <div><h2 id="partnerProfileHeading" tabindex="-1">${name}</h2><div id="partnerLastOnline" class="small muted">${esc(partnerLastOnline(active.partnerPresence))}</div></div>
-        <img id="partnerProfilePhoto" alt="Freigegebenes Profilbild" hidden>
       </div>
     </div>
-    <div id="partnerProfileContent" role="status">Freigegebene Inhalte werden geladen …</div>
+    ${sharedProfileDisclosure(false)}
   </section>`;
-  const content = document.getElementById("partnerProfileContent");
+}
+
+function sharedProfileDisclosure(own) {
+  const label = own ? "Für Schatz freigegeben" : "Für dich freigegeben";
+  return `<details class="panel profile-shared" ontoggle="if (this.open) void loadSharedProfile(this, ${own})">
+    <summary>${label}</summary>
+    <div id="partnerProfileContent" role="status"></div>
+  </details>`;
+}
+
+async function loadSharedProfile(disclosure, own) {
+  const content = disclosure.querySelector("#partnerProfileContent");
+  if (content.dataset.loaded || content.getAttribute("aria-busy") === "true") return;
+  const active = account;
+  if (!active) return;
+  content.setAttribute("aria-busy", "true");
+  content.textContent = "Freigegebene Inhalte werden geladen …";
   try {
-    const sharedFromPartner = (table, columns) => authClient.from(table).select(columns)
-      .eq("couple_id",active.coupleId).eq("shared",true).neq("user_id",active.userId);
+    const sharedItems = (table, columns) => {
+      const query = authClient.from(table).select(columns)
+        .eq("couple_id", active.coupleId).eq("shared", true);
+      return own ? query.eq("user_id", active.userId) : query.neq("user_id", active.userId);
+    };
     const [fields, memories, items] = await Promise.all([
-      sharedFromPartner("love_profile_fields","field,value,mood_on"),
-      sharedFromPartner("love_memories","description,created_at").order("created_at",{ascending:false}),
-      sharedFromPartner("love_profile_items","kind,title,item_date,content").order("item_date",{ascending:false})
+      sharedItems("love_profile_fields","field,value,mood_on"),
+      sharedItems("love_memories","description,created_at").order("created_at",{ascending:false}),
+      sharedItems("love_profile_items","kind,title,item_date,content").order("item_date",{ascending:false})
     ]);
-    if (!content.isConnected || account !== active || view !== "partner") return;
+    if (!content.isConnected || account !== active) return;
     if (fields.error || memories.error || items.error) throw new Error("Partnerprofil nicht verfügbar");
     const photo = items.data.find(item => item.kind === "photo");
-    if (photo) {
-      const image = document.getElementById("partnerProfilePhoto");
-      image.src = photo.content;
-      image.hidden = false;
-    }
     const day = dateKey(berlinCalendarDate());
     const released = fields.data.filter(entry => currentProfileEntry(entry, day)).map(entry => {
       const field = profileFields.find(([key]) => key === entry.field);
@@ -1863,12 +1892,17 @@ async function showPartnerProfile(root) {
       `<details><summary>${esc(fmt(new Date(item.created_at)))}</summary><p>${esc(item.description)}</p></details>`).join("");
     content.removeAttribute("role");
     content.innerHTML = [
+      photo ? '<img id="partnerProfilePhoto" alt="Freigegebenes Profilbild">' : "",
       released ? `<section class="panel profile-shared"><h3>Profil &amp; Vorlieben</h3><dl>${released}</dl></section>` : "",
       bios ? `<section class="panel"><h3>Sexographie</h3>${bios}</section>` : "",
       sharedMemories ? `<section class="panel"><h3>Geilster Sex mit dir</h3>${sharedMemories}</section>` : ""
-    ].join("") || (photo ? "" : '<p class="muted">Noch keine Inhalte mit dir geteilt.</p>');
+    ].join("") || '<p class="muted">Hier sind noch keine Inhalte freigegeben.</p>';
+    if (photo) content.querySelector("img").src = photo.content;
+    content.dataset.loaded = "true";
   } catch {
-    if (content.isConnected) content.textContent = "Partnerprofil konnte nicht geladen werden. Tippe erneut auf den Avatar.";
+    if (content.isConnected) content.textContent = "Freigaben konnten nicht geladen werden. Schließe und öffne den Bereich erneut.";
+  } finally {
+    content.removeAttribute("aria-busy");
   }
 }
 
@@ -1940,6 +1974,7 @@ function profileView() {
         <button type="button" aria-controls="profile-notifications" aria-expanded="false" onclick="openProfileSection('profile-notifications')">Benachrichtigungen</button>
       </nav>
     </div>
+    ${sharedProfileDisclosure(true)}
     <section class="panel" data-profile-section id="profile-options" aria-label="Profil und Stimmung" tabindex="-1" hidden>
       <fieldset class="profile-mood-field">
         <legend>Ton</legend>
@@ -2766,9 +2801,8 @@ function favView(){let arr=state.favs.filter(ideaById);let h='<div class="panel"
 function randomActivities() {
   return [...days, ...state.custom, ...outdoorIdeas];
 }
-function randomView() {
-  const idea = randomSelection;
-  const result = idea ? `${categoryTag(idea.cat)}
+function activityDetails(idea) {
+  return `${categoryTag(idea.cat)}
     <h3>${esc(idea.text)}</h3>
     ${idea.roles ? `<div class="detail-card"><span class="detail-label">👥 Wer macht was?</span><strong>${esc(idea.roles)}</strong></div>` : ""}
     ${idea.duration || idea.level ? `<div class="detail-grid">
@@ -2777,7 +2811,10 @@ function randomView() {
     </div>` : ""}
     ${idea.materials?.length ? `<div class="detail-card"><span class="detail-label">🧰 Benötigte Utensilien / Vorbereitung</span>
       <ul class="materials">${idea.materials.map(item => `<li>${esc(item)}</li>`).join("")}</ul></div>` : ""}
-    ${isReleased(idea.day) ? `<button onclick="selectById('${idea.id}')">Im Kalender ansehen</button>` : ""}` : "";
+    ${isReleased(idea.day) ? `<button onclick="selectById('${idea.id}')">Im Kalender ansehen</button>` : ""}`;
+}
+function randomView() {
+  const result = randomSelection ? activityDetails(randomSelection) : "";
   return `<div class="panel"><h2>🎲 Zufallsgenerator</h2>
     <button class="primary" onclick="randomIdea()" ${randomActivities().length ? "" : "disabled"}>Idee ziehen</button>
     <div id="random-result" aria-live="polite">${result}</div>
