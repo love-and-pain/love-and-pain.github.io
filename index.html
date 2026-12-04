@@ -691,6 +691,7 @@ function startPrivateData(userId, data) {
   selected = Math.max(0, Math.min(days.length - 1, calendarIndex(today)));
   state = { done: progress.map(row => row.idea_id), favs: [], wishes: [], custom: [], prefs: [...categories], ratings: new Map(), toys: data.toys, toyChoices: data.toyChoices, periods: data.periods, profileFields: data.profileFields, memories: data.memories.filter(entry => entry.user_id === userId),
     sharedMemories: data.memories.filter(entry => entry.user_id !== userId && entry.shared),
+    extraActivities: Array.isArray(catalog.content.extra_activities) ? catalog.content.extra_activities : [],
     plans: data.plans, interests: data.interests.map(row => row.idea_id), matches: data.matches.map(row => row.idea_id) };
   for (const {kind, item_id: id, content} of personal) {
     if (kind === "favorite") state.favs.push(id);
@@ -2850,7 +2851,7 @@ function listView(){
 }
 function favView(){let arr=state.favs.filter(ideaById);let h='<div class="panel"><h2>Favoriten</h2>';if(!arr.length)h+='<div class="emptymsg">Markiert eure Lieblingsideen im Kalender.</div>';arr.forEach(id=>{let x=ideaById(id);if(x)h+=`<div class="listitem">${categoryTag(x.cat)}<div>${esc(x.text)}</div><div class="actions"><button onclick="selectById('${id}')">Im Kalender ansehen</button><button onclick="toggleFav('${id}')">★ Entfernen</button></div></div>`});return h+'</div>'}
 function randomActivities() {
-  return [...days, ...state.custom, ...outdoorIdeas];
+  return [...state.extraActivities, ...days, ...state.custom, ...outdoorIdeas];
 }
 function categoryActivities(category) {
   const unique = new Map();
