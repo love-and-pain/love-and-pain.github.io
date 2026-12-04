@@ -585,7 +585,7 @@ body.app-signed-in::before {
 
 <main id="appMain" style="display:none">
 <nav class="tabs" id="tabs">
-<button class="tab active" data-view="kalender" aria-label="Startseite" title="Startseite"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle"><path d="m3 11 9-8 9 8M5 9.5V21h5v-6h4v6h5V9.5"/></svg></button>
+<button class="tab active" data-view="start" aria-label="Startseite" title="Startseite"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle"><path d="m3 11 9-8 9 8M5 9.5V21h5v-6h4v6h5V9.5"/></svg></button>
 
 <button class="tab" data-view="chat">Chat<span class="chat-unread-dot" aria-hidden="true" style="color:#ff688c;margin-inline-start:5px" hidden>●</span></button>
 <button class="tab" data-view="spiele">Spiele</button>
@@ -613,7 +613,7 @@ let today = berlinCalendarDate();
 const start = new Date(2026, 10, 26);
 const categories=["Romantik","Zärtlichkeiten","Oral","Anal","BDSM","Spanking","Fesseln","Intensiv","Massage","Selbstbefriedigung","Outdoor"];
 let days = [], outdoorIdeas = [], state = null, account = null;
-let view = "kalender", selected = 0, monthOffset = 0;
+let view = "start", selected = 0, monthOffset = 0;
 let randomSelection = null;
 let editingToyId = null;
 let editingPeriodId = null;
@@ -705,7 +705,7 @@ function clearPrivateData() {
   editingToyId = editingPeriodId = editingMemoryId = null;
   days = [];
   outdoorIdeas = [];
-  view = "kalender";
+  view = "start";
   selected = monthOffset = 0;
   document.getElementById("app").replaceChildren();
 }
@@ -788,7 +788,7 @@ function goView(v,cat=null){
     void loadGameCards();
     return;
   }
-  if (v === "kalender") {
+  if (v === "kalender" || v === "start") {
     const matching = cat && releasedDays().findLast(idea => idea.cat === cat);
     selected = matching ? matching.day : Math.max(0, Math.min(days.length - 1, calendarIndex(today)));
     monthOffset = 0;
@@ -820,7 +820,7 @@ if (view === "kategorien") {
     });
   });
 }
-if(view==="kalender") root.innerHTML=calendarView();
+if (view === "start" || view === "kalender") root.innerHTML = calendarView(view === "start");
 if(view==="listen") root.innerHTML=listView();
 if(view==="favoriten") root.innerHTML=favView();
 if(view==="zufall") root.innerHTML=randomView();
@@ -2753,7 +2753,19 @@ function toggleInterest(id) {
   });
 }
 
-function calendarView(){
+function upcomingPlansOverview() {
+  const todayKey = dateKey(today);
+  const plans = state.plans.filter(plan => plan.scheduled_on && plan.scheduled_on >= todayKey)
+    .sort((a, b) => a.scheduled_on.localeCompare(b.scheduled_on)).slice(0, 3);
+  return `<section class="panel"><h2>Gemeinsame Termine</h2>
+    ${plans.length ? plans.map(plan => `<div class="listitem">
+      <div class="small">${esc(formatPeriodDate(plan.scheduled_on))}</div>
+      <strong>${esc(plan.title)}</strong>
+    </div>`).join("") : '<p class="muted">Keine kommenden Termine.</p>'}
+  </section>`;
+}
+
+function calendarView(overviewOnly = false){
 let d=dateAt(selected), first=new Date(d.getFullYear(),d.getMonth()+monthOffset,1), year=first.getFullYear(),month=first.getMonth();
 let firstDay=(first.getDay()+6)%7, count=new Date(year,month+1,0).getDate();
 let html=`<div class="panel"><div class="row"><div><div class="small">Euer gemeinsamer Kalender</div><h2>${first.toLocaleDateString("de-DE",{month:"long",year:"numeric"})}</h2></div><div><button onclick="changeMonth(-1)">‹</button> <button onclick="changeMonth(1)">›</button></div></div><div class="grid">${["Mo","Di","Mi","Do","Fr","Sa","So"].map(x=>`<div class="dayhead">${x}</div>`).join("")}`;
@@ -2773,6 +2785,7 @@ for (let n = 1; n <= count; n++) {
     ${available ? `onclick="selectDay(${idx})"` : "disabled"}>${n}<span class="day-cat-icon">${icon}</span></button>`;
 }
 html+=`</div><div class="small" style="margin-top:10px">Heute und vergangene Tage sind geöffnet. Künftige Tage zeigen das Kategorie-Symbol.${state.periods.length ? " · Rosa Linie = Periode" : ""}</div></div>`;
+if (overviewOnly) return html + upcomingPlansOverview();
 html+=planningPanel(first);
 if (selected === calendarIndex(today)) html += `<div id="moodDailyAnchor">${moodDailySuggestion()}</div>`;
 if (!isReleased(selected)) return html + periodView(d) + mutualInterestsView();
@@ -2848,6 +2861,7 @@ function selectDay(i) {
   today = berlinCalendarDate();
   if (!isReleased(i)) return;
   selected = i;
+  if (view === "start") view = "kalender";
   monthOffset = 0;
   render();
 }
@@ -2919,7 +2933,7 @@ function refreshCalendarDay() {
   if (selected === calendarIndex(previousDay) && monthOffset === 0 && isReleased(calendarIndex(today))) {
     selected = calendarIndex(today);
   }
-  if (view === "kalender" && !document.querySelector("#periodStart:focus, #periodEnd:focus")) render();
+  if ((view === "start" || view === "kalender") && !document.querySelector("#periodStart:focus, #periodEnd:focus")) render();
 }
 setInterval(refreshCalendarDay, 30000);
 document.addEventListener("visibilitychange", () => {
