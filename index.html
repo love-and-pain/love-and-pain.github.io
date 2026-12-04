@@ -1,11 +1,17 @@
 <!doctype html>
-<html lang="de">
+<html lang="de" class="restoring-session">
   
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#160d12">
 <meta name="referrer" content="no-referrer">
+<style>
+#sessionLoading{display:none}
+.restoring-session body{background:#100b0f}
+.restoring-session #welcomeScreen{display:none}
+.restoring-session #sessionLoading{display:grid;place-items:center;min-height:100dvh;color:#d9b887}
+</style>
 <!-- Supabase-Verbindung für LOVE AND PAIN -->
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
@@ -535,6 +541,7 @@ body.app-signed-in::before {
 <body>
 <header id="siteHeader"><div class="brand">Love <em>and</em> Pain</div><div class="sub">ZEIT FÜR UNS ZWEI</div></header>
 
+<div id="sessionLoading" role="status">Love &amp; Pain wird geladen …</div>
 <section id="welcomeScreen" aria-label="Willkommen">
   <div id="welcomeIntro" class="welcome-panel">
     <div class="welcome-age" aria-label="Ab 18 Jahren">18+</div>
@@ -692,7 +699,6 @@ function startPrivateData(userId, data) {
     if (kind === "custom") state.custom.push({ ...content, id });
     if (kind === "preference" && content === false) state.prefs = state.prefs.filter(cat => cat !== id);
   }
-  render();
 }
 
 function clearPrivateData() {
@@ -782,6 +788,19 @@ function categoriesView() {
   <div class="panel"><h2>Schichtmodell</h2><p class="muted">Der Wochenrhythmus wechselt in dieser Reihenfolge: Nacht → Spät → Früh. Frühschicht: Mo–Fr, 06:00–14:00 · Spätschicht: Mo–Fr, 14:00–22:00 · Nachtschicht: fünf Nächte von So 22:00 bis Fr 06:00; die letzte Schicht läuft Do 22:00–Fr 06:00. Wochenendarbeit bleibt freiwillig.</p></div>
   `;
 }
+const viewStorageKey = "love-pain-active-view";
+
+function restoredView(userId) {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(viewStorageKey));
+    if (saved?.userId === userId && (saved.view === "profil" || saved.view === "partner" ||
+        [...document.querySelectorAll("#tabs button[data-view]")].some(button => button.dataset.view === saved.view))) {
+      return saved.view;
+    }
+  } catch {}
+  return "start";
+}
+
 function goView(v,cat=null){
   today = berlinCalendarDate();
   view=v;
@@ -800,6 +819,10 @@ function goView(v,cat=null){
 
 function render(){
 if (!state) return;
+try {
+  const saved = JSON.stringify({userId: account.userId, view});
+  if (sessionStorage.getItem(viewStorageKey) !== saved) sessionStorage.setItem(viewStorageKey, saved);
+} catch {}
 updateToyDot(account);
 today = berlinCalendarDate();
 document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("active",b.dataset.view===view));
@@ -3172,13 +3195,16 @@ render();
     updateAvatarConnection();
     updateAccountMoods();
     startPartnerPresence();
-    const destination = new URLSearchParams(location.search).get("push");
+    let destination = new URLSearchParams(location.search).get("push");
     if (destination === "kalender" || destination === "toys" || destination === "chat") {
       const url = new URL(location.href);
       url.searchParams.delete("push");
       history.replaceState(null, "", url);
-      goView(destination);
+    } else {
+      destination = restoredView(user.id);
     }
+    goView(destination);
+    document.documentElement.classList.remove("restoring-session");
     document.getElementById("partnerAvatar").addEventListener("click", () => {
       goView("partner");
       document.getElementById("partnerProfileHeading")?.focus({preventScroll:true});
@@ -3293,6 +3319,7 @@ render();
     appMain.style.display = "none";
     accountBar.style.display = "none";
     accountBar.replaceChildren();
+    document.documentElement.classList.remove("restoring-session");
   }
 
   loginForm.addEventListener("submit", async (event) => {
@@ -3368,7 +3395,10 @@ render();
     showMessage("Der Link ist ungültig oder abgelaufen. Fordere einen neuen Link an.");
   }
 
-  if (!authClient) return;
+  if (!authClient) {
+    showSignedOut();
+    return;
+  }
   authClient.auth.onAuthStateChange((event, session) => {
     if (!session?.user) {
       showSignedOut();
