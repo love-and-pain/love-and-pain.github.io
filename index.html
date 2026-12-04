@@ -292,6 +292,8 @@ select,input,textarea{background:#10090c;border-color:#60202e;color:#fff1f2}
 .rating-stars button[aria-pressed="true"]{border-color:#f4ce76;background:#492c32}
 .day.has-plan::after{content:"•";display:block;color:#ff8995;line-height:1}
 .day.future:disabled{opacity:.75;cursor:default}
+.calendar-section > summary{cursor:pointer;color:var(--gold);font:20px Georgia,serif;padding:10px 0}
+.calendar-section > summary:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
 .day.period{box-shadow:inset 0 -4px #f17b96}
 .day.period:disabled{opacity:.65}
 .period-list{padding-left:0;list-style:none}
@@ -2586,7 +2588,7 @@ function planningPanel(month) {
     .sort((a, b) => a.scheduled_on.localeCompare(b.scheduled_on));
   const draft = planDraft;
   return `<section class="panel">
-    <div class="row"><h2>Gemeinsame Termine</h2><button type="button" onclick="openPlan('own')">Eigener Termin</button></div>
+    <div class="actions"><button type="button" onclick="openPlan('own')">Eigener Termin</button></div>
     ${draft ? `<form class="toy-form" onsubmit="savePlan(event)">
       <h3>${draft.kind === "move" ? "Aktivität verschieben" : draft.kind === "repeat" ? "Nochmal einplanen" : "Gemeinsamen Termin planen"}</h3>
       <label for="planTitle">Titel</label><input id="planTitle" maxlength="160" required value="${esc(draft.title)}">
@@ -2765,6 +2767,13 @@ function upcomingPlansOverview() {
   </section>`;
 }
 
+function calendarSection(key, label, content, forceOpen = false) {
+  if (!content) return "";
+  const wasOpen = document.querySelector(`[data-calendar-section="${key}"]`)?.open;
+  return `<details class="panel calendar-section" data-calendar-section="${key}" ${forceOpen || wasOpen ? "open" : ""}>
+    <summary>${label}</summary>${content}</details>`;
+}
+
 function calendarView(overviewOnly = false){
 let d=dateAt(selected), first=new Date(d.getFullYear(),d.getMonth()+monthOffset,1), year=first.getFullYear(),month=first.getMonth();
 let firstDay=(first.getDay()+6)%7, count=new Date(year,month+1,0).getDate();
@@ -2786,25 +2795,27 @@ for (let n = 1; n <= count; n++) {
 }
 html+=`</div><div class="small" style="margin-top:10px">Heute und vergangene Tage sind geöffnet. Künftige Tage zeigen das Kategorie-Symbol.${state.periods.length ? " · Rosa Linie = Periode" : ""}</div></div>`;
 if (overviewOnly) return html + upcomingPlansOverview();
-html+=planningPanel(first);
+html+=calendarSection("plans", "Gemeinsame Termine", planningPanel(first), Boolean(planDraft));
 if (selected === calendarIndex(today)) html += `<div id="moodDailyAnchor">${moodDailySuggestion()}</div>`;
 if (!isReleased(selected)) {
   const message = days[selected] ? "Die Aktivität wird an diesem Tag freigeschaltet." : "Für diesen Tag ist keine tägliche Aktivität hinterlegt.";
   return html + `<section class="panel"><h2>${esc(fmt(d))}</h2><p class="muted">${message}</p></section>`
-    + periodView(d) + mutualInterestsView();
+    + calendarSection("period", "Periode", periodView(d))
+    + calendarSection("interests", "Gemeinsame Interessen", mutualInterestsView());
 }
 let idea=days[selected];
-html+=`<div class="panel"><div class="small">${fmt(d)} · Tag ${selected+1} von 365</div><h2 style="margin-top:5px">Eure Idee des Tages</h2>${categoryTag(idea.cat)}<div class="idea"><h3>${esc(idea.text)}</h3></div><div class="detail-card"><span class="detail-label">👥 Wer macht was?</span><strong>${esc(idea.roles)}</strong></div><div class="detail-grid"><div class="detail-card"><span class="detail-label">⏱ Zeit einplanen</span><strong>${esc(idea.duration)}</strong></div><div class="detail-card"><span class="detail-label">⚡ Intensität</span><strong>${esc(idea.level)}</strong></div></div><div class="detail-card"><span class="detail-label">🧰 Benötigte Utensilien / Vorbereitung</span><ul class="materials">${idea.materials.map(x=>`<li>${esc(x)}</li>`).join("")}</ul></div><p class="small">Die Angaben sind Vorschläge. Passt Dauer und Material gemeinsam an; Zustimmung, Grenzen und jederzeitige Pause haben Vorrang.</p><label class="checkline"><input type="checkbox" ${state.done.includes(idea.id)?"checked":""} onchange="toggleDone('${idea.id}',this.checked)"> Als erledigt markieren</label><div class="actions"><button class="primary" onclick="toggleFav('${idea.id}')">${state.favs.includes(idea.id)?"★ Favorit entfernen":"☆ Als Favorit speichern"}</button><button onclick="goView('zufall')">🎲 Zufallsgenerator</button></div><div class="actions"><button class="ghost" onclick="addToList('${idea.id}')">+ Meine Wunschliste</button></div></div>`;
-html+=`<div class="panel">${ratingView(idea.id)}</div>`;
-html+=toyChoicesView(idea);
-html+=activityPlanActions(idea);
-html+=periodView(d);
-html+=mutualInterestsView();
+let activity=`<div class="panel"><div class="small">${fmt(d)} · Tag ${selected+1} von 365</div>${categoryTag(idea.cat)}<div class="idea"><h3>${esc(idea.text)}</h3></div><div class="detail-card"><span class="detail-label">👥 Wer macht was?</span><strong>${esc(idea.roles)}</strong></div><div class="detail-grid"><div class="detail-card"><span class="detail-label">⏱ Zeit einplanen</span><strong>${esc(idea.duration)}</strong></div><div class="detail-card"><span class="detail-label">⚡ Intensität</span><strong>${esc(idea.level)}</strong></div></div><div class="detail-card"><span class="detail-label">🧰 Benötigte Utensilien / Vorbereitung</span><ul class="materials">${idea.materials.map(x=>`<li>${esc(x)}</li>`).join("")}</ul></div><p class="small">Die Angaben sind Vorschläge. Passt Dauer und Material gemeinsam an; Zustimmung, Grenzen und jederzeitige Pause haben Vorrang.</p><label class="checkline"><input type="checkbox" ${state.done.includes(idea.id)?"checked":""} onchange="toggleDone('${idea.id}',this.checked)"> Als erledigt markieren</label><div class="actions"><button class="primary" onclick="toggleFav('${idea.id}')">${state.favs.includes(idea.id)?"★ Favorit entfernen":"☆ Als Favorit speichern"}</button><button onclick="goView('zufall')">🎲 Zufallsgenerator</button></div><div class="actions"><button class="ghost" onclick="addToList('${idea.id}')">+ Meine Wunschliste</button></div></div>`;
+activity+=`<div class="panel">${ratingView(idea.id)}</div>`;
+activity+=toyChoicesView(idea);
+activity+=activityPlanActions(idea);
+html+=calendarSection("activity", "Eure Idee des Tages", activity);
+html+=calendarSection("period", "Periode", periodView(d));
+html+=calendarSection("interests", "Gemeinsame Interessen", mutualInterestsView());
 if(d.getDay()===0||d.getDay()===6){
 html+=`<div class="panel"><div class="small">Freiwillig · nur am Wochenende als Zusatz gedacht</div><h2 style="margin-top:5px">🌙 Outdoor &amp; gemeinsame Auszeit</h2><p class="muted">Acht Vorschläge zum Durchsehen – nichts davon ist fest eingeplant. Öffentliche Orte bleiben für alle respektvoll und unauffällig.</p><button class="primary" onclick="goView('outdoor')">Wochenendideen ansehen</button></div>`;
 }
-html+=`<div class="panel"><div class="row"><h2>Fortschritt</h2><strong>${state.done.filter(x=>x[0]==="d").length} / 365</strong></div><div style="height:8px;background:#38242e;border-radius:9px;overflow:hidden"><div style="height:100%;width:${Math.min(100,state.done.filter(x=>x[0]==="d").length/365*100)}%;background:linear-gradient(90deg,var(--wine2),var(--gold))"></div></div></div>`;
-return html;
+const progress = `<div class="panel"><div class="row"><strong>${state.done.filter(x=>x[0]==="d").length} / 365</strong></div><div style="height:8px;background:#38242e;border-radius:9px;overflow:hidden"><div style="height:100%;width:${Math.min(100,state.done.filter(x=>x[0]==="d").length/365*100)}%;background:linear-gradient(90deg,var(--wine2),var(--gold))"></div></div></div>`;
+return html + calendarSection("progress", "Fortschritt", progress);
 }
 function outdoorView(){return `<div class="panel"><div class="small">🌙 FREIWILLIG · WOCHENENDE</div><h2>Outdoor &amp; gemeinsame Auszeit</h2><p class="muted">Diese Vorschläge sind Ideen, keine Aufgaben. Ihr entscheidet jedes Mal gemeinsam, ob, wann und worauf ihr Lust habt. In der Öffentlichkeit bleibt alles diskret und rücksichtsvoll gegenüber Unbeteiligten.</p></div>${outdoorIdeas.map(x=>`<div class="panel"><div class="row"><h3>${categoryIcons.Outdoor} ${esc(x.text.split(":")[0])}</h3><span class="tag">Optional</span></div><p>${esc(x.text)}</p><div class="actions"><button class="primary" onclick="toggleFav('${x.id}')">${state.favs.includes(x.id)?"★ Favorit entfernen":"☆ Favorit"}</button><button onclick="addToList('${x.id}')">+ Meine Wunschliste</button></div>${ratingView(x.id)}${interestButton(x.id)}${toyChoicesView(x)}</div>`).join("")}<div class="panel"><h2>Gemeinsame Regel</h2><p class="muted">Vorher kurz absprechen: Ort, Grenzen, Budget und jederzeitige Möglichkeit, die Idee zu ändern oder abzubrechen. Aktivitäten mit intimerem Charakter gehören ausschließlich in einen privaten, dafür geeigneten Rahmen.</p></div>`}
 function listView(){
@@ -2912,7 +2923,7 @@ function randomIdea() {
   render();
   document.querySelector('button[onclick="randomIdea()"]').focus();
 }
-function selectById(id){let x=ideaById(id);if(x&&x.day!==undefined){selected=x.day;view="kalender";render()}else if(x&&x.cat==="Outdoor"){view="outdoor";render()}}
+function selectById(id){let x=ideaById(id);if(x&&x.day!==undefined){selected=x.day;view="kalender";render();const activity=document.querySelector('[data-calendar-section="activity"]');if(activity)activity.open=true}else if(x&&x.cat==="Outdoor"){view="outdoor";render()}}
 function addCustom() {
   const text = document.getElementById("newtext").value.trim();
   if (!text) return alert("Bitte zuerst eine Idee eingeben.");
