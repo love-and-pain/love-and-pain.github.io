@@ -884,7 +884,66 @@ function closeChat() {
   chatScreen = null;
   if (!previous) return;
   clearInterval(previous.poll);
+  clearTimeout(previous.typingIdle);
+  clearTimeout(previous.partnerTypingExpiry);
+  document.removeEventListener("visibilitychange", previous.onTypingVisibility);
   void authClient.removeChannel(previous.channel);
+  void sendTypingSignal(previous, false).finally(() => authClient.removeChannel(previous.typingChannel));
+}
+
+const typingIdleMs = 2500;
+
+async function sendTypingSignal(screen, typing) {
+  if (!screen.typingReady) return;
+  try {
+    await screen.typingChannel.send({type:"broadcast", event:"typing", payload:{typing}});
+  } catch {
+    // The receiver clears stale notices even when the network drops.
+  }
+}
+
+function stopChatTyping(screen) {
+  clearTimeout(screen.typingIdle);
+  if (!screen.lastTypingSignal) return;
+  screen.lastTypingSignal = 0;
+  void sendTypingSignal(screen, false);
+}
+
+function chatInputChanged(screen) {
+  if (document.hidden || !screen.input.value.trim()) {
+    stopChatTyping(screen);
+    return;
+  }
+  clearTimeout(screen.typingIdle);
+  const now = Date.now();
+  if (now - (screen.lastTypingSignal || 0) >= 1000 && screen.typingReady) {
+    screen.lastTypingSignal = now;
+    void sendTypingSignal(screen, true);
+  }
+  screen.typingIdle = setTimeout(() => stopChatTyping(screen), typingIdleMs);
+}
+
+function startChatTyping(screen) {
+  const name = screen.active.displayName === "Patrick" ? "Theresa" : "Patrick";
+  screen.typingChannel = authClient.channel("love-chat-typing-" + screen.active.coupleId, {
+    config:{private:true, broadcast:{self:false}}
+  }).on("broadcast", {event:"typing"}, ({payload}) => {
+    if (chatScreen !== screen || document.hidden || typeof payload?.typing !== "boolean") return;
+    clearTimeout(screen.partnerTypingExpiry);
+    const notice = payload.typing ? name + " schreibt …" : "";
+    if (screen.typingIndicator.textContent !== notice) screen.typingIndicator.textContent = notice;
+    if (payload.typing) screen.partnerTypingExpiry = setTimeout(() => {
+      screen.typingIndicator.textContent = "";
+    }, 4000);
+  }).subscribe(status => { screen.typingReady = status === "SUBSCRIBED"; });
+  screen.input.addEventListener("input", () => chatInputChanged(screen));
+  screen.input.addEventListener("blur", () => stopChatTyping(screen));
+  screen.onTypingVisibility = () => {
+    if (!document.hidden) return;
+    stopChatTyping(screen);
+    screen.typingIndicator.textContent = "";
+  };
+  document.addEventListener("visibilitychange", screen.onTypingVisibility);
 }
 
 function paintChatReceipts(screen, receipts) {
@@ -1175,6 +1234,7 @@ function showChat(root) {
     <button type="button" id="chatMore" hidden>Ältere Nachrichten laden</button>
     <p id="chatConnection" class="muted" role="status">Nachrichten werden geladen …</p>
     <ol id="chatMessages" class="chat-messages" aria-label="Nachrichten"></ol>
+    <div id="chatTyping" class="small" role="status" style="min-height:1.45em"></div>
     <form id="chatComposer">
       <label for="chatInput">Nachricht</label>
       <textarea id="chatInput" rows="2" maxlength="2000"></textarea>
@@ -1213,10 +1273,14 @@ function showChat(root) {
     file:form.querySelector("#chatFile"), remove:form.querySelector("#chatRemovePhoto"),
     attachment:form.querySelector("#chatAttachment"), preview:form.querySelector("#chatPreview"),
     imageDialog:root.querySelector(".chat-image-dialog"), fullImage:root.querySelector("#chatFullImage"),
-    imageStatus:root.querySelector("#chatImageStatus")
+    imageStatus:root.querySelector("#chatImageStatus"), typingIndicator:root.querySelector("#chatTyping")
   };
   chatScreen = screen;
-  form.addEventListener("submit",event => void sendChatMessage(event,screen));
+  startChatTyping(screen);
+  form.addEventListener("submit", event => {
+    stopChatTyping(screen);
+    void sendChatMessage(event, screen);
+  });
   screen.more.addEventListener("click",() => void loadChatMessages(screen,true));
   screen.file.addEventListener("change", () => void previewChatAttachment(screen));
   screen.remove.addEventListener("click", () => { clearChatAttachment(screen); });
@@ -1237,6 +1301,7 @@ function showChat(root) {
     const glyph = button.textContent;
     if (value.length - (selectionEnd - selectionStart) + glyph.length > maxLength) return;
     screen.input.setRangeText(glyph,selectionStart,selectionEnd,"end");
+    chatInputChanged(screen);
   });
   screen.channel = authClient.channel("love-chat-" + crypto.randomUUID()).on("postgres_changes",{
     event:"INSERT", schema:"public", table:"love_chat_messages", filter:"couple_id=eq." + account.coupleId
