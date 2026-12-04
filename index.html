@@ -839,7 +839,7 @@ if (view === "kategorien") {
   root.querySelectorAll("[data-catalog-category]").forEach(list => {
     list.parentElement.addEventListener("toggle", () => {
       if (!list.parentElement.open || list.hasChildNodes()) return;
-      const ideas = randomActivities().filter(idea => idea.cat === list.dataset.catalogCategory);
+      const ideas = categoryActivities(list.dataset.catalogCategory);
       list.innerHTML = ideas.map(idea => `<article class="listitem">${activityDetails(idea)}</article>`).join("")
         || '<p class="muted">Keine Aktivitäten in dieser Kategorie.</p>';
     });
@@ -2851,6 +2851,15 @@ function listView(){
 function favView(){let arr=state.favs.filter(ideaById);let h='<div class="panel"><h2>Favoriten</h2>';if(!arr.length)h+='<div class="emptymsg">Markiert eure Lieblingsideen im Kalender.</div>';arr.forEach(id=>{let x=ideaById(id);if(x)h+=`<div class="listitem">${categoryTag(x.cat)}<div>${esc(x.text)}</div><div class="actions"><button onclick="selectById('${id}')">Im Kalender ansehen</button><button onclick="toggleFav('${id}')">★ Entfernen</button></div></div>`});return h+'</div>'}
 function randomActivities() {
   return [...days, ...state.custom, ...outdoorIdeas];
+}
+function categoryActivities(category) {
+  const unique = new Map();
+  for (const idea of randomActivities()) {
+    if (idea.cat !== category) continue;
+    const key = JSON.stringify([idea.text, idea.roles, idea.duration, idea.level, idea.materials]);
+    if (!unique.has(key)) unique.set(key, idea);
+  }
+  return [...unique.values()];
 }
 function activityDetails(idea) {
   return `${categoryTag(idea.cat)}
