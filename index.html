@@ -542,6 +542,10 @@ body.app-signed-in::before {
 <style>
 .tab-new-dot{color:#ff688c;margin-inline-start:5px}
 #partnerAvatar{padding:0;cursor:pointer}
+.profile-reaction-legend>div{display:grid;grid-template-columns:2.5rem 1fr;align-items:baseline;margin-block:6px}
+.profile-reaction-legend dd{margin:0}
+.profile-reactions button{min-width:44px;min-height:44px;padding:5px}
+.profile-reactions button[aria-pressed="true"]{border-color:var(--gold);background:#491a2d}
 #partnerProfilePhoto{width:58px;height:58px;object-fit:cover;border-radius:50%;border:1px solid #783346}
 #partnerProfileContent details{margin-top:8px;padding:10px;border:1px solid #783346;border-radius:12px}
 .profile-shared > summary,#partnerProfileContent summary{color:var(--gold);cursor:pointer;overflow-wrap:anywhere}
@@ -2040,6 +2044,74 @@ function showPartnerProfile(root) {
   </section>`;
 }
 
+const profileReactionOptions = [
+  ["❤️", "Herz"], ["😍", "Verliebt"], ["😘", "Kuss"], ["🔥", "Feuer"], ["😉", "Zwinkern"], ["👏", "Applaus"]
+];
+
+const additionalProfileReactions = [
+  ["🥵", "Heiß"], ["😈", "Frech"], ["🫦", "Lippenbiss"], ["👅", "Zunge"],
+  ["🍆", "Aubergine"], ["🍑", "Pfirsich"], ["💦", "Tropfen"], ["⛓️", "Ketten"],
+  ["🫴🏼", "Offene Hand"], ["🖖🏼", "Vulkaniergruß"], ["🤞🏼", "Gekreuzte Finger"],
+  ["🤌🏼", "Zusammengeführte Finger"], ["👉🏼", "Zeigefinger nach rechts"],
+  ["👌🏼", "Okay"], ["🤳🏼", "Selfie"]
+];
+
+function profileReactionLegend() {
+  const entries = [...profileReactionOptions, ...additionalProfileReactions]
+    .map(([emoji, label]) => `<div><dt>${emoji}</dt><dd>${esc(label)}</dd></div>`).join("");
+  return `<details class="panel profile-shared">
+    <summary>Smiley-Legende</summary>
+    <dl class="profile-reaction-legend">${entries}</dl>
+  </details>`;
+}
+
+function profileReactionMarkup(entry, kind, key, own, reactions) {
+  const reaction = reactions.find(row => row.owner_id === entry.user_id && row.target_kind === kind && row.target_key === key);
+  if (own) {
+    return reaction ? `<p class="small">Reaktion von Schatz ${esc(reaction.emoji)}</p>` : "";
+  }
+  const buttons = options => options.map(([emoji, label]) => `<button type="button" data-reaction="${emoji}"
+    aria-label="${label}" aria-pressed="${reaction?.emoji === emoji}">${emoji}</button>`).join("");
+  const selectedAdditional = additionalProfileReactions.some(([emoji]) => emoji === reaction?.emoji);
+  return `<div class="profile-reactions" role="group" aria-label="Mit Emoji reagieren"
+    data-owner="${esc(entry.user_id)}" data-kind="${kind}" data-key="${esc(key)}">
+    <div class="actions">${buttons(profileReactionOptions)}</div>
+    <details${selectedAdditional ? " open" : ""}>
+      <summary>Weitere Reaktionen</summary>
+      <div class="actions">${buttons(additionalProfileReactions)}</div>
+    </details>
+    <span class="small" role="status"></span>
+  </div>`;
+}
+
+async function changeProfileReaction(event, active) {
+  const button = event.target.closest("button[data-reaction]");
+  const group = button?.closest(".profile-reactions");
+  if (!group || account !== active || group.getAttribute("aria-busy") === "true") return;
+  const status = group.querySelector('[role="status"]');
+  const identity = {
+    couple_id:active.coupleId, owner_id:group.dataset.owner, reactor_id:active.userId,
+    target_kind:group.dataset.kind, target_key:group.dataset.key
+  };
+  const emoji = button.dataset.reaction;
+  const removing = button.getAttribute("aria-pressed") === "true";
+  group.setAttribute("aria-busy", "true");
+  try {
+    const table = authClient.from("love_profile_reactions");
+    const result = await (removing ? table.delete().match(identity) : table.upsert({...identity, emoji}));
+    if (result.error) throw result.error;
+    if (!group.isConnected || account !== active) return;
+    group.querySelectorAll("button[data-reaction]").forEach(option => {
+      option.setAttribute("aria-pressed", String(!removing && option === button));
+    });
+    status.textContent = removing ? "Reaktion entfernt." : "Reaktion gespeichert.";
+  } catch {
+    if (group.isConnected) status.textContent = "Reaktion konnte nicht gespeichert werden.";
+  } finally {
+    group.removeAttribute("aria-busy");
+  }
+}
+
 function sharedProfileDisclosure(own) {
   const label = own ? "Für Schatz freigegeben" : "Für dich freigegeben";
   return `<details class="panel profile-shared" ontoggle="if (this.open) void loadSharedProfile(this, ${own})">
@@ -2050,7 +2122,7 @@ function sharedProfileDisclosure(own) {
 
 async function loadSharedProfile(disclosure, own) {
   const content = disclosure.querySelector("#partnerProfileContent");
-  if (content.dataset.loaded || content.getAttribute("aria-busy") === "true") return;
+  if (content.getAttribute("aria-busy") === "true") return;
   const active = account;
   if (!active) return;
   content.setAttribute("aria-busy", "true");
@@ -2061,36 +2133,39 @@ async function loadSharedProfile(disclosure, own) {
         .eq("couple_id", active.coupleId).eq("shared", true);
       return own ? query.eq("user_id", active.userId) : query.neq("user_id", active.userId);
     };
-    const [fields, memories, items] = await Promise.all([
-      sharedItems("love_profile_fields","field,value,mood_on"),
-      sharedItems("love_memories","description,created_at").order("created_at",{ascending:false}),
-      sharedItems("love_profile_items","kind,title,item_date,content").order("item_date",{ascending:false})
+    const [fields, memories, items, reactions] = await Promise.all([
+      sharedItems("love_profile_fields","user_id,field,value,mood_on"),
+      sharedItems("love_memories","id,user_id,description,created_at").order("created_at",{ascending:false}),
+      sharedItems("love_profile_items","id,user_id,kind,title,item_date,content").order("item_date",{ascending:false}),
+      authClient.from("love_profile_reactions").select("owner_id,target_kind,target_key,emoji").eq("couple_id",active.coupleId)
     ]);
     if (!content.isConnected || account !== active) return;
     if (fields.error || memories.error || items.error) throw new Error("Partnerprofil nicht verfügbar");
+    const reaction = (entry, kind, key) => reactions.error ? "" :
+      profileReactionMarkup(entry, kind, key, own, reactions.data);
     const photo = items.data.find(item => item.kind === "photo");
     const day = dateKey(berlinCalendarDate());
     const released = fields.data.filter(entry => currentProfileEntry(entry, day)).map(entry => {
       const field = profileFields.find(([key]) => key === entry.field);
       if (!field) return "";
-      if (entry.field === "mood") return entry.value ? `<dt>${esc(field[1])}</dt><dd>${moodBadge(entry.value)}</dd>` : "";
+      if (entry.field === "mood") return entry.value ? `<dt>${esc(field[1])}</dt><dd>${moodBadge(entry.value)}${reaction(entry, "field", "mood:" + entry.mood_on)}</dd>` : "";
     const options = profileOptions(entry.field);
       const value = options ? (options.find(([key]) => key === entry.value)?.[1] ?? (entry.field === "mood" ? entry.value : "")) : entry.value;
-      return value ? `<dt>${esc(field[1])}</dt><dd>${esc(value)}${isProfileToyField(entry.field) ? profileToyPhoto(entry.value) : ""}</dd>` : "";
+      return value ? `<dt>${esc(field[1])}</dt><dd>${esc(value)}${isProfileToyField(entry.field) ? profileToyPhoto(entry.value) : ""}${reaction(entry, "field", entry.field)}</dd>` : "";
     }).join("");
     const bios = items.data.filter(item => item.kind === "bio").map(item =>
-      `<details><summary>${esc(item.title)} · ${esc(item.item_date.split("-").reverse().join("."))}</summary><p>${esc(item.content)}</p></details>`).join("");
+      `<details><summary>${esc(item.title)} · ${esc(item.item_date.split("-").reverse().join("."))}</summary><p>${esc(item.content)}</p>${reaction(item, "item", String(item.id))}</details>`).join("");
     const sharedMemories = memories.data.map(item =>
-      `<details><summary>${esc(fmt(new Date(item.created_at)))}</summary><p>${esc(item.description)}</p></details>`).join("");
+      `<details><summary>${esc(fmt(new Date(item.created_at)))}</summary><p>${esc(item.description)}</p>${reaction(item, "memory", String(item.id))}</details>`).join("");
     content.removeAttribute("role");
     content.innerHTML = [
-      photo ? '<img id="partnerProfilePhoto" alt="Freigegebenes Profilbild">' : "",
+      photo ? `<img id="partnerProfilePhoto" alt="Freigegebenes Profilbild">${reaction(photo, "item", String(photo.id))}` : "",
       released ? `<section class="panel profile-shared"><h3>Profil &amp; Vorlieben</h3><dl>${released}</dl></section>` : "",
       bios ? `<section class="panel"><h3>Sexographie</h3>${bios}</section>` : "",
       sharedMemories ? `<section class="panel"><h3>Geilster Sex mit dir</h3>${sharedMemories}</section>` : ""
     ].join("") || '<p class="muted">Hier sind noch keine Inhalte freigegeben.</p>';
     if (photo) content.querySelector("img").src = photo.content;
-    content.dataset.loaded = "true";
+    content.onclick = event => void changeProfileReaction(event, active);
   } catch {
     if (content.isConnected) content.textContent = "Freigaben konnten nicht geladen werden. Schließe und öffne den Bereich erneut.";
   } finally {
@@ -2167,6 +2242,7 @@ function profileView() {
       </nav>
     </div>
     ${sharedProfileDisclosure(true)}
+    ${profileReactionLegend()}
     <section class="panel" data-profile-section id="profile-options" aria-label="Profil und Stimmung" tabindex="-1" hidden>
       <fieldset class="profile-mood-field">
         <legend>Ton</legend>
