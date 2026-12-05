@@ -1583,9 +1583,19 @@ function profileAvatar(value) {
   return avatarOptions.some(([emoji]) => emoji === value) ? value : avatarOptions[0][0];
 }
 
+const profileToyGroups = [
+  ["toy", "Lieblings-Toys", "Lieblings-Toy"],
+  ["toy_for_partner", "Toys für dich", "Lieblings-Toy, das ich für dich benutze"]
+].map(([key, title, label]) => ({
+  title,
+  fields: [1, 2, 3].map(slot => [
+    slot === 1 ? key : key + "_" + slot,
+    slot === 1 ? label : title + " · Platz " + slot,
+    "Aus der Galerie wählen"
+  ])
+}));
 const profileFields = [
-  ["toy", "Lieblings-Toy", "Aus der Galerie wählen"],
-  ["toy_for_partner", "Lieblings-Toy, das ich für dich benutze", "Aus der Galerie wählen"],
+  ...profileToyGroups.flatMap(group => group.fields),
   ["position", "Lieblingsstellung", "In deinen eigenen Worten"],
   ["mood", "Meine Stimmung heute", "Stimmung wählen"],
   ["repeat", "Würde ich gern wiederholen", "Aktivität aus dem Kalender wählen"],
@@ -1642,7 +1652,7 @@ function moodDailySuggestion() {
 }
 
 function isProfileToyField(field) {
-  return field === "toy" || field === "toy_for_partner";
+  return profileToyGroups.some(group => group.fields.some(([key]) => key === field));
 }
 
 function profileOptions(field) {
@@ -2184,7 +2194,11 @@ function updateProfileCompletion(items) {
   if (panel.dataset.photo === undefined) return;
   const ownFields = state.profileFields.filter(entry => entry.user_id === account.userId && entry.value?.trim());
   const filled = new Set(ownFields.map(entry => entry.field));
-  const checks = profileFields.filter(([field]) => field !== 'mood').map(([field,label]) => [label,filled.has(field)]);
+  const checks = profileFields.filter(([field]) => field !== 'mood' && !isProfileToyField(field))
+    .map(([field,label]) => [label,filled.has(field)]);
+  for (const {title, fields} of profileToyGroups) {
+    checks.push([title, fields.some(([key]) => filled.has(key))]);
+  }
   checks.push(['Profilfoto',panel.dataset.photo === 'true'],['Sexographie-Eintrag',panel.dataset.bio === 'true']);
   const missing = checks.filter(([,done]) => !done).map(([label]) => label);
   const percentage = Math.round(100 * (checks.length - missing.length) / checks.length);
@@ -2276,7 +2290,11 @@ function profileView() {
     <section class="panel" data-profile-section id="profile-preferences" aria-label="Vorlieben" tabindex="-1" hidden>
       <form data-profile-fields="preferences" onsubmit="saveProfileFields(event)">
         <p>Alles ist freiwillig und zunächst privat. Du kannst jedes Feld einzeln freigeben.</p>
-        <div class="profile-grid">${profileFields.filter(field => field[0] !== "mood").map(fieldMarkup).join("")}</div>
+        ${profileToyGroups.map(({title, fields}) => `<details class="panel profile-shared">
+          <summary>${esc(title)}</summary>
+          <div class="profile-grid">${fields.map(fieldMarkup).join("")}</div>
+        </details>`).join("")}
+        <div class="profile-grid">${profileFields.filter(([key]) => key !== "mood" && !isProfileToyField(key)).map(fieldMarkup).join("")}</div>
         <button type="submit" class="primary">Vorlieben speichern</button>
         <p data-profile-status role="status"></p>
       </form>
