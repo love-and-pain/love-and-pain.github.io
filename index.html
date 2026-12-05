@@ -547,10 +547,10 @@ body.app-signed-in::before {
 .profile-reactions button{min-width:44px;min-height:44px;padding:5px}
 .profile-reactions button[aria-pressed="true"]{border-color:var(--gold);background:#491a2d}
 #partnerProfilePhoto{width:58px;height:58px;object-fit:cover;border-radius:50%;border:1px solid #783346}
-#partnerProfileContent details{margin-top:8px;padding:10px;border:1px solid #783346;border-radius:12px}
-.profile-shared > summary,#partnerProfileContent summary{color:var(--gold);cursor:pointer;overflow-wrap:anywhere}
+.shared-profile-content details{margin-top:8px;padding:10px;border:1px solid #783346;border-radius:12px}
+.profile-shared > summary,.shared-profile-content summary{color:var(--gold);cursor:pointer;overflow-wrap:anywhere}
 .home-actions > details[open]:has(> [data-catalog-category]){grid-column:1 / -1}
-#partnerProfileContent p,#partnerProfileContent dd{white-space:pre-wrap;overflow-wrap:anywhere}
+.shared-profile-content p,.shared-profile-content dd{white-space:pre-wrap;overflow-wrap:anywhere}
 </style>
 </head>
 <body>
@@ -2112,16 +2112,15 @@ async function changeProfileReaction(event, active) {
   }
 }
 
-function sharedProfileDisclosure(own) {
-  const label = own ? "Für Schatz freigegeben" : "Für dich freigegeben";
+function sharedProfileDisclosure(own, label = own ? "Für Schatz freigegeben" : "Für dich freigegeben") {
   return `<details class="panel profile-shared" ontoggle="if (this.open) void loadSharedProfile(this, ${own})">
     <summary>${label}</summary>
-    <div id="partnerProfileContent" role="status"></div>
+    <div class="shared-profile-content" role="status"></div>
   </details>`;
 }
 
 async function loadSharedProfile(disclosure, own) {
-  const content = disclosure.querySelector("#partnerProfileContent");
+  const content = disclosure.querySelector(".shared-profile-content");
   if (content.getAttribute("aria-busy") === "true") return;
   const active = account;
   if (!active) return;
@@ -2164,6 +2163,7 @@ async function loadSharedProfile(disclosure, own) {
       bios ? `<section class="panel"><h3>Sexographie</h3>${bios}</section>` : "",
       sharedMemories ? `<section class="panel"><h3>Geilster Sex mit dir</h3>${sharedMemories}</section>` : ""
     ].join("") || '<p class="muted">Hier sind noch keine Inhalte freigegeben.</p>';
+    if (reactions.error) content.insertAdjacentHTML("beforeend", '<p role="status">Reaktionen konnten nicht geladen werden. Öffne den Bereich erneut.</p>');
     if (photo) content.querySelector("img").src = photo.content;
     content.onclick = event => void changeProfileReaction(event, active);
   } catch {
@@ -2198,15 +2198,6 @@ function updateProfileCompletion(items) {
 function profileView() {
   const day = dateKey(today);
   const own = state.profileFields.filter(entry => entry.user_id === account.userId);
-  const shared = state.profileFields.filter(entry => entry.user_id !== account.userId && entry.shared && currentProfileEntry(entry, day));
-  const sharedList = shared.map(entry => {
-    const field = profileFields.find(([key]) => key === entry.field);
-    if (!field) return "";
-    if (entry.field === "mood") return entry.value ? `<dt>${esc(field[1])}</dt><dd>${moodBadge(entry.value)}</dd>` : "";
-    const options = profileOptions(entry.field);
-    const value = options ? (options.find(([key]) => key === entry.value)?.[1] ?? (entry.field === "mood" ? entry.value : "")) : entry.value;
-    return value ? `<dt>${field[1]}</dt><dd>${esc(value)}${isProfileToyField(entry.field) ? profileToyPhoto(entry.value) : ""}</dd>` : "";
-  }).join("");
   const mood = currentProfileEntry(own.find(entry => entry.field === "mood"), day)?.value;
   const fieldMarkup = field => profileFieldView(field, currentProfileEntry(own.find(entry => entry.field === field[0]), day));
   return `<section class="profile-area">
@@ -2322,7 +2313,7 @@ function profileView() {
       <p id="pushHelp">Für neue Termine und Fotos in der gemeinsamen Galerie.</p>
       <p id="pushStatus" role="status"></p>
     </section>
-    ${sharedList ? `<details class="panel profile-shared"><summary>Mit mir geteilt</summary><dl>${sharedList}</dl></details>` : ""}
+    ${sharedProfileDisclosure(false, "Mit mir geteilt")}
     <button class="ghost profile-logout" type="button" onclick="signOutOfApp()">Abmelden</button>
   </section>`;
 }
