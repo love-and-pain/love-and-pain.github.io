@@ -549,7 +549,12 @@ body.app-signed-in::before {
 #partnerProfilePhoto{width:58px;height:58px;object-fit:cover;border-radius:50%;border:1px solid #783346}
 .shared-profile-content details{margin-top:8px;padding:10px;border:1px solid #783346;border-radius:12px}
 .profile-shared > summary,.shared-profile-content summary{color:var(--gold);cursor:pointer;overflow-wrap:anywhere}
-.home-actions > details[open]:has(> [data-catalog-category]){grid-column:1 / -1}
+.category-actions .home-card{width:100%;height:136px;overflow-wrap:anywhere}
+.category-actions > details[open]{grid-column:1 / -1}
+.category-actions > details[open] > .home-card{width:calc((100% - 10px) / 2)}
+@media(min-width:600px){
+  .category-actions > details[open] > .home-card{width:calc((100% - 20px) / 3)}
+}
 .shared-profile-content p,.shared-profile-content dd{white-space:pre-wrap;overflow-wrap:anywhere}
 </style>
 </head>
@@ -675,7 +680,7 @@ async function loadPrivateData(userId) {
     authClient.from("love_profile_fields").select("user_id, field, value, shared, mood_on").eq("couple_id", coupleId),
     authClient.from("love_memories").select("id, user_id, description, created_at, shared")
        .eq("couple_id", coupleId).order("created_at", {ascending:false}),
-    authClient.from("love_calendar_plans").select("id, idea_id, kind, scheduled_on, title, toy_ids").eq("couple_id", coupleId),
+    authClient.from("love_calendar_plans").select("id, idea_id, kind, scheduled_on, title, toy_ids, starts_at, ends_at, notes").eq("couple_id", coupleId),
     authClient.from("love_interests").select("idea_id").eq("couple_id", coupleId).eq("user_id", userId),
     authClient.rpc("love_mutual_interests", {p_couple_id:coupleId})
   ]);
@@ -796,7 +801,7 @@ function categoriesView() {
     ["🔒","Privatbereich","Persönliche Listen","listen"]
   ];
   return `<h2>Kategorien</h2>
-  <div class="home-actions">${cards.map(c => {
+  <div class="home-actions category-actions">${cards.map(c => {
     const category = c[4] || (c[3] === "outdoor" ? "Outdoor" : null);
     const label = `<span class="home-icon">${c[0]}</span><strong>${c[1]}</strong><small>${c[2]}</small>`;
     return category
@@ -825,7 +830,7 @@ async function refreshTabPlans(active) {
   const previous = state.plans;
   try {
     const {data, error} = await authClient.from('love_calendar_plans')
-      .select('id, idea_id, kind, scheduled_on, title, toy_ids').eq('couple_id', active.coupleId);
+      .select('id, idea_id, kind, scheduled_on, title, toy_ids, starts_at, ends_at, notes').eq('couple_id', active.coupleId);
     if (error || account !== active || pending === active || state.plans !== previous || view === 'kalender') return;
     if (JSON.stringify(data) === JSON.stringify(previous)) return;
     state.plans = data;
@@ -2852,15 +2857,37 @@ function rateActivity(id, score) {
 }
 
 let planDraft = null;
+let calendarMode = "month";
+
+function setCalendarMode(mode) {
+  calendarMode = mode;
+  monthOffset = 0;
+  render();
+}
+
+function calendarDays(date, mode) {
+  const count = mode === "week" ? 7 : 1;
+  const offset = mode === "week" ? (date.getDay() + 6) % 7 : 0;
+  return Array.from({length: count}, (_, i) =>
+    new Date(date.getFullYear(), date.getMonth(), date.getDate() - offset + i));
+}
+
+function comparePlans(a,b) {
+  return a.scheduled_on.localeCompare(b.scheduled_on) || (a.starts_at || "").localeCompare(b.starts_at || "");
+}
+
+function planTime(plan) {
+  if (!plan.starts_at) return "Ganztägig";
+  return plan.starts_at.slice(0,5) + (plan.ends_at ? "–" + plan.ends_at.slice(0,5) : "") + " Uhr";
+}
 
 function ideaTitle(idea) {
   return idea.text.split(" – ")[0].slice(0, 160);
 }
 
-function planningPanel(month) {
+function planningPanel(month, visibleDays) {
   const monthKey = dateKey(month).slice(0, 7);
-  const plans = state.plans.filter(plan => plan.scheduled_on?.startsWith(monthKey))
-    .sort((a, b) => a.scheduled_on.localeCompare(b.scheduled_on));
+  const plans = state.plans.filter(plan => visibleDays ? visibleDays.includes(plan.scheduled_on) : plan.scheduled_on?.startsWith(monthKey)).sort(comparePlans);
   const draft = planDraft;
   return `<section class="panel">
     <div class="actions"><button type="button" onclick="openPlan('own')">Eigener Termin</button></div>
@@ -2868,6 +2895,11 @@ function planningPanel(month) {
       <h3>${draft.kind === "move" ? "Aktivität verschieben" : draft.kind === "repeat" ? "Nochmal einplanen" : "Gemeinsamen Termin planen"}</h3>
       <label for="planTitle">Titel</label><input id="planTitle" maxlength="160" required value="${esc(draft.title)}">
       <label for="planDate">Datum</label><input id="planDate" type="date" required value="${esc(draft.scheduled_on)}">
+      <div class="detail-grid">
+        <div><label for="planStart">Uhrzeit von</label><input id="planStart" type="time" value="${esc(draft.starts_at?.slice(0,5) || "")}"></div>
+        <div><label for="planEnd">Uhrzeit bis</label><input id="planEnd" type="time" value="${esc(draft.ends_at?.slice(0,5) || "")}"></div>
+      </div>
+      <label for="planNotes">Notiz (optional)</label><textarea id="planNotes" maxlength="1000">${esc(draft.notes || "")}</textarea>
       ${state.toys.length ? `<fieldset><legend>Toys auswählen</legend>
         ${state.toys.map(toy => `<label class="toy-option"><input type="checkbox" name="planToy" value="${esc(toy.id)}"
           ${draft.toy_ids.includes(toy.id) ? "checked" : ""}>${esc(toy.name)}</label>`).join("")}</fieldset>` : ""}
@@ -2878,14 +2910,15 @@ function planningPanel(month) {
     ${plans.length ? plans.map(plan => {
       const toys = state.toys.filter(toy => plan.toy_ids.includes(toy.id));
       return `<article class="memory-entry">
-        <div class="small">${formatPeriodDate(plan.scheduled_on)}${plan.kind === "move" ? " · Verschoben" : plan.kind === "repeat" ? " · Wiederholung" : ""}</div>
+        <div class="small">${formatPeriodDate(plan.scheduled_on)} · ${esc(planTime(plan))}${plan.kind === "move" ? " · Verschoben" : plan.kind === "repeat" ? " · Wiederholung" : ""}</div>
         <h3>${esc(plan.title)}</h3>
+        ${plan.notes ? `<p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(plan.notes)}</p>` : ""}
         ${toys.length ? `<p>Toys · ${toys.map(toy => esc(toy.name)).join(", ")}</p>` : ""}
         ${plan.idea_id && ideaById(plan.idea_id) ? `<button type="button" data-idea="${esc(plan.idea_id)}" onclick="selectById(this.dataset.idea)">Zur ursprünglichen Aktivität</button>` : ""}
         <div class="actions"><button type="button" data-id="${plan.id}" onclick="editPlan(this.dataset.id)">Bearbeiten</button>
           <button type="button" data-id="${plan.id}" onclick="deletePlan(this.dataset.id)">Entfernen</button></div>
       </article>`;
-    }).join("") : '<p class="muted">Für diesen Monat gibt es noch keine gemeinsamen Termine.</p>'}
+    }).join("") : '<p class="muted">Für diesen Zeitraum gibt es noch keine gemeinsamen Termine.</p>'}
   </section>`;
 }
 
@@ -2899,7 +2932,8 @@ function openPlan(kind, ideaId = null) {
   planDraft = {
     id: previous?.id || crypto.randomUUID(), kind, idea_id: ideaId,
     title: idea ? ideaTitle(idea) : "",
-    scheduled_on: previous?.scheduled_on || dateKey(month > today ? month : today),
+    scheduled_on: previous?.scheduled_on || dateKey(monthOffset ? month : dateAt(selected)),
+    starts_at: previous?.starts_at ?? null, ends_at: previous?.ends_at ?? null, notes: previous?.notes ?? "",
     toy_ids: previous?.toy_ids || state.toyChoices.filter(choice => choice.idea_id === ideaId).map(choice => choice.toy_id)
   };
   render();
@@ -2931,8 +2965,16 @@ async function savePlan(event) {
     status.textContent = "Bitte gib einen Titel ein.";
     return;
   }
+  const startsAt = form.querySelector("#planStart").value;
+  const endsAt = form.querySelector("#planEnd").value;
+  if (endsAt && (!startsAt || endsAt <= startsAt)) {
+    status.textContent = "Die Endzeit muss nach der Startzeit liegen.";
+    return;
+  }
   const plan = {
-    ...planDraft, couple_id: active.coupleId, title,
+    ...planDraft,
+    starts_at: startsAt || null, ends_at: endsAt || null,
+    notes: form.querySelector("#planNotes").value.trim(), couple_id: active.coupleId, title,
     scheduled_on: form.querySelector("#planDate").value,
     toy_ids: new FormData(form).getAll("planToy")
   };
@@ -2946,7 +2988,12 @@ async function savePlan(event) {
     storePlan(plan);
     const [year, month] = plan.scheduled_on.split("-").map(Number);
     const selectedDate = dateAt(selected);
-    monthOffset = (year - selectedDate.getFullYear()) * 12 + month - 1 - selectedDate.getMonth();
+    if (calendarMode === "month") {
+      monthOffset = (year - selectedDate.getFullYear()) * 12 + month - 1 - selectedDate.getMonth();
+    } else {
+      const [, , day] = plan.scheduled_on.split("-").map(Number);
+      selected = calendarIndex(new Date(year, month - 1, day));
+    }
     planDraft = null;
     render();
   } catch {
@@ -3033,10 +3080,10 @@ function toggleInterest(id) {
 function upcomingPlansOverview() {
   const todayKey = dateKey(today);
   const plans = state.plans.filter(plan => plan.scheduled_on && plan.scheduled_on >= todayKey)
-    .sort((a, b) => a.scheduled_on.localeCompare(b.scheduled_on)).slice(0, 3);
+    .sort(comparePlans).slice(0, 3);
   return `<section class="panel"><h2>Gemeinsame Termine</h2>
     ${plans.length ? plans.map(plan => `<div class="listitem">
-      <div class="small">${esc(formatPeriodDate(plan.scheduled_on))}</div>
+      <div class="small">${esc(formatPeriodDate(plan.scheduled_on))} · ${esc(planTime(plan))}</div>
       <strong>${esc(plan.title)}</strong>
     </div>`).join("") : '<p class="muted">Keine kommenden Termine.</p>'}
   </section>`;
@@ -3052,10 +3099,22 @@ function calendarSection(key, label, content, forceOpen = false) {
 function calendarView(overviewOnly = false){
 let d=dateAt(selected), first=new Date(d.getFullYear(),d.getMonth()+monthOffset,1), year=first.getFullYear(),month=first.getMonth();
 let firstDay=(first.getDay()+6)%7, count=new Date(year,month+1,0).getDate();
-let html=`<div class="panel"><div class="row"><div><div class="small">Euer gemeinsamer Kalender</div><h2>${first.toLocaleDateString("de-DE",{month:"long",year:"numeric"})}</h2></div><div><button onclick="changeMonth(-1)">‹</button> <button onclick="changeMonth(1)">›</button></div></div><div class="grid">${["Mo","Di","Mi","Do","Fr","Sa","So"].map(x=>`<div class="dayhead">${x}</div>`).join("")}`;
-for(let i=0;i<firstDay;i++)html+='<div class="day empty"></div>';
-for (let n = 1; n <= count; n++) {
-  const dayDate = new Date(year, month, n);
+const mode = overviewOnly ? "month" : calendarMode;
+const modeButtons = overviewOnly ? "" : `<div class="actions" aria-label="Kalenderansicht">
+  ${[["day","Tag"],["week","Woche"],["month","Monat"]].map(([key,label]) =>
+    `<button type="button" aria-pressed="${mode === key}" class="${mode === key ? "gold" : ""}" onclick="setCalendarMode('${key}')">${label}</button>`).join("")}
+  <button type="button" onclick="selectDay(calendarIndex(berlinCalendarDate()))">Heute</button>
+</div>`;
+const visibleDays = mode === "month" ? null : calendarDays(d, mode);
+const heading = mode === "month" ? first.toLocaleDateString("de-DE",{month:"long",year:"numeric"})
+  : visibleDays.map(fmt).filter((_,i) => i === 0 || i === visibleDays.length - 1).join(" – ");
+let html=`<div class="panel"><div class="row"><div><div class="small">Euer gemeinsamer Kalender</div><h2>${esc(heading)}</h2></div><div><button aria-label="Zurück" onclick="changeMonth(-1)">‹</button> <button aria-label="Weiter" onclick="changeMonth(1)">›</button></div></div>${modeButtons}<div class="grid" ${mode === "day" ? 'style="grid-template-columns:1fr"' : ""}>${mode === "day" ? "" : ["Mo","Di","Mi","Do","Fr","Sa","So"].map(x=>`<div class="dayhead">${x}</div>`).join("")}`;
+if (mode === "month") {
+  for(let i=0;i<firstDay;i++) html+='<div class="day empty"></div>';
+}
+const shown = visibleDays || Array.from({length:count}, (_,i) => new Date(year,month,i+1));
+for (const dayDate of shown) {
+  const n = dayDate.getDate();
   const marked = dateInPeriod(dayDate);
   const idx = calendarIndex(dayDate);
   const available = isReleased(idx);
@@ -3070,7 +3129,7 @@ for (let n = 1; n <= count; n++) {
 }
 html+=`</div><div class="small" style="margin-top:10px">Heute und vergangene Tage sind geöffnet. Künftige Tage zeigen das Kategorie-Symbol.${state.periods.length ? " · Rosa Linie = Periode" : ""}</div></div>`;
 if (overviewOnly) return html + upcomingPlansOverview();
-html+=calendarSection("plans", "Gemeinsame Termine", planningPanel(first), Boolean(planDraft));
+html+=calendarSection("plans", "Gemeinsame Termine", planningPanel(first, visibleDays?.map(dateKey)), Boolean(planDraft));
 if (selected === calendarIndex(today)) html += `<div id="moodDailyAnchor">${moodDailySuggestion()}</div>`;
 if (!isReleased(selected)) {
   const message = days[selected] ? "Die Aktivität wird an diesem Tag freigeschaltet." : "Für diesen Tag ist keine tägliche Aktivität hinterlegt.";
@@ -3155,7 +3214,11 @@ function chooseCustomCategory(button) {
   picker.querySelector("summary").focus();
 }
 function customView(){return `<div class="panel"><h2>Eigene Idee hinzufügen</h2>${customCategoryPicker()}<label class="small">Eure Idee</label><textarea id="newtext" placeholder="Schreibt eure eigene Idee auf …"></textarea><button class="primary" onclick="addCustom()">Idee speichern</button></div><div class="panel"><h2>Eigene Ideen</h2>${state.custom.length?state.custom.map(x=>`<div class="listitem">${categoryTag(x.cat)}<div>${esc(x.text)}</div><button style="margin-top:8px" onclick="deleteCustom('${x.id}')">Löschen</button>${ratingView(x.id)}</div>`).join(""):'<div class="emptymsg">Hier erscheinen eure eigenen Ideen.</div>'}</div>`}
-function changeMonth(n){monthOffset+=n;render()}
+function changeMonth(n) {
+  if (view === "kalender" && calendarMode !== "month") selected += n * (calendarMode === "week" ? 7 : 1);
+  else monthOffset += n;
+  render();
+}
 function selectDay(i) {
   today = berlinCalendarDate();
   if (!Number.isInteger(i) || (view === "start" && !isReleased(i))) return;
