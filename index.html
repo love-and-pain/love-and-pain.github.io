@@ -506,12 +506,20 @@ body.app-signed-in::before {
 .chat-emoji-grid button{min-height:44px;padding:5px;font-size:1.2rem}
 </style>
 <style>
-.chat-emoji-categories{margin-bottom:9px;border:1px solid #783346;border-radius:10px;color:#d9b887}
-.chat-emoji-categories summary{padding:10px;cursor:pointer}
-#chatEmojiGroup{max-height:200px;overflow:auto;padding:2px 5px 5px}
-#chatEmojiGroup label{display:flex;gap:10px;align-items:center;margin:0;padding:8px;min-height:42px;color:#fff4f1;border-radius:7px;cursor:pointer}
-#chatEmojiGroup label:has(:checked){background:#491a2d;color:#d9b887}
-#chatEmojiGroup input{width:17px;height:17px;margin:0;accent-color:#d9b887}
+body:has(.love-chat){overflow:hidden}
+.love-chat{position:fixed!important;inset:0;z-index:45;margin:0;border-radius:0!important;display:flex;flex-direction:column;min-height:0;padding:10px clamp(12px,4vw,36px) max(10px,env(safe-area-inset-bottom));background:#130b13d9!important;backdrop-filter:blur(3px)}
+.love-chat .chat-messages{flex:1;max-height:none;min-height:0;margin:6px 0}
+.love-chat #chatComposer{flex:none}
+.love-chat #chatInput{margin:0;min-height:44px}
+.chat-top,.chat-compose-row{display:flex;gap:8px;align-items:center}
+.chat-top h2{margin:0}
+.chat-top button,.chat-compose-row button{min-height:44px}
+.chat-compose-row textarea{flex:1;min-width:0}
+#chatEmoji{margin-top:7px;padding:6px}
+#chatEmojiGrid{max-height:min(25dvh,220px);margin-bottom:5px}
+#chatEmojiGroup{display:flex;gap:4px;overflow-x:auto;padding:3px}
+#chatEmojiGroup button{flex:0 0 42px;min-height:42px;padding:4px;background:transparent;border-color:transparent;box-shadow:none}
+#chatEmojiGroup button[aria-pressed=true]{border-color:#b66b86;background:#49263a;color:var(--gold)}
 .chat-file-button{position:relative;display:inline-grid;place-items:center;min-height:44px;margin:0;padding:7px 12px;border:1px solid #783346;border-radius:10px;color:#d9b887}
 .chat-file-button input{position:absolute;inset:0;opacity:0;cursor:pointer}
 .chat-file-button:focus-within{outline:2px solid #d9b887}
@@ -1239,26 +1247,49 @@ async function openChatEmoji(screen) {
       emojiCatalog = await response.json();
     }
     if (screen !== chatScreen) return;
-    const groups = Object.keys(emojiCatalog);
+    const recentKey = "love-chat-recent:" + screen.active.userId;
+    let recent = [];
+    try {
+      const saved = JSON.parse(localStorage.getItem(recentKey));
+      if (Array.isArray(saved)) recent = saved.filter(item => typeof item === "string").slice(0,24);
+    } catch {}
+    const recentLabel = "Zuletzt verwendet";
+    const icons = ["◷","😀","👋","🧩","🐾","🍕","🚗","⚽","💡","♥","🏳️"];
+    const groups = [recentLabel, ...Object.keys(emojiCatalog).filter(group => group !== "Flirt & Intimität")];
+    let currentGroup = recentLabel;
     const showGroup = group => {
-      emojiGrid.replaceChildren(...emojiCatalog[group].map(glyph => {
+      currentGroup = group;
+      screen.picker.querySelector("#chatEmojiHeading").textContent = group;
+      const glyphs = group === recentLabel ? recent : emojiCatalog[group];
+      emojiGrid.replaceChildren(...glyphs.map(glyph => {
         const button = document.createElement("button");
         button.type = "button";
         button.textContent = glyph;
         return button;
       }));
+      if (!glyphs.length) emojiGrid.textContent = "Hier erscheinen deine zuletzt verwendeten Smileys.";
+      emojiGrid.scrollTop = 0;
+    };
+    screen.rememberEmoji = glyph => {
+      recent = [glyph,...recent.filter(item => item !== glyph)].slice(0,24);
+      try { localStorage.setItem(recentKey,JSON.stringify(recent)); } catch {}
+      if (currentGroup === recentLabel) showGroup(recentLabel);
     };
     emojiGroup.replaceChildren(...groups.map((group,index) => {
-      const label = document.createElement("label");
-      const radio = document.createElement("input");
-      radio.type = "radio";
-      radio.name = "chatEmojiCategory";
-      radio.checked = index === 0;
-      radio.addEventListener("change", () => showGroup(group));
-      label.append(radio,group);
-      return label;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = icons[index];
+      button.setAttribute("aria-label",group);
+      button.title = group;
+      button.setAttribute("aria-pressed",String(index === 0));
+      button.onclick = () => {
+        emojiGroup.querySelector('[aria-pressed="true"]').setAttribute("aria-pressed","false");
+        button.setAttribute("aria-pressed","true");
+        showGroup(group);
+      };
+      return button;
     }));
-    showGroup(groups[0]);
+    showGroup(recentLabel);
     screen.emojiLoaded = true;
   } catch {
     emojiGrid.textContent = "Die Emoji-Auswahl konnte nicht geladen werden. Tippe noch einmal auf das Smiley.";
@@ -1333,29 +1364,27 @@ async function deleteChatImage(screen, id, button) {
 
 function showChat(root) {
   if (chatScreen) return;
-  root.innerHTML = `<section class="panel love-chat">
-    <h2>Unser Chat</h2>
+  root.innerHTML = `<div inert aria-hidden="true">${calendarView(true)}</div><section class="panel love-chat" aria-label="Unser Chat">
+    <div class="chat-top"><button type="button" aria-label="Zur Startseite" onclick="goView('start')"><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m3 11 9-8 9 8M5 10v11h5v-6h4v6h5V10"/></svg></button><h2>Unser Chat</h2></div>
     <button type="button" id="chatMore" hidden>Ältere Nachrichten laden</button>
     <p id="chatConnection" class="muted" role="status">Nachrichten werden geladen …</p>
     <ol id="chatMessages" class="chat-messages" aria-label="Nachrichten"></ol>
     <div id="chatTyping" class="small" role="status" style="min-height:1.45em"></div>
     <form id="chatComposer">
-      <label for="chatInput">Nachricht</label>
-      <textarea id="chatInput" rows="2" maxlength="2000"></textarea>
       <div id="chatAttachment" hidden>
         <img id="chatPreview" alt="Vorschau des angehängten Bildes">
         <button type="button" id="chatRemovePhoto">Anhang entfernen</button>
       </div>
-      <div class="actions">
+      <div class="chat-compose-row">
         <button type="button" id="chatEmojiButton" aria-label="Emoji auswählen" aria-controls="chatEmoji" aria-expanded="false">😊</button>
-        <label class="chat-file-button">📎 Bild anhängen<input id="chatFile" type="file" accept="image/*"></label>
+        <textarea id="chatInput" rows="1" maxlength="2000" aria-label="Nachricht" placeholder="Nachricht"></textarea>
+        <label class="chat-file-button">📎<input aria-label="Bild anhängen" id="chatFile" type="file" accept="image/*"></label>
         <button type="submit" class="primary">Senden</button>
       </div>
       <div id="chatEmoji" hidden>
-        <details class="chat-emoji-categories" open><summary>Emoji-Kategorien</summary>
-          <div id="chatEmojiGroup" role="group" aria-label="Emoji-Kategorie"></div>
-        </details>
+        <div id="chatEmojiHeading" class="small"></div>
         <div id="chatEmojiGrid" class="chat-emoji-grid"></div>
+        <div id="chatEmojiGroup" role="group" aria-label="Smiley-Kategorien"></div>
       </div>
       <p id="chatStatus" role="status"></p>
     </form>
@@ -1405,6 +1434,7 @@ function showChat(root) {
     const glyph = button.textContent;
     if (value.length - (selectionEnd - selectionStart) + glyph.length > maxLength) return;
     screen.input.setRangeText(glyph,selectionStart,selectionEnd,"end");
+    screen.rememberEmoji(glyph);
     chatInputChanged(screen);
   });
   screen.channel = authClient.channel("love-chat-" + crypto.randomUUID()).on("postgres_changes",{
