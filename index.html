@@ -540,6 +540,7 @@ body.app-signed-in::before {
 #profilePartnerPhoto{width:58px;height:58px;object-fit:cover;border-radius:50%;margin-bottom:10px}
 </style>
 <style>
+.tab-new-dot{color:#ff688c;margin-inline-start:5px}
 #partnerAvatar{padding:0;cursor:pointer}
 #partnerProfilePhoto{width:58px;height:58px;object-fit:cover;border-radius:50%;border:1px solid #783346}
 #partnerProfileContent details{margin-top:8px;padding:10px;border:1px solid #783346;border-radius:12px}
@@ -717,6 +718,7 @@ function clearPrivateData() {
   account = state = null;
   updateChatUnread(null);
   updateToyDot(null);
+  updateTabBadges();
   randomSelection = null;
   planDraft = null;
   gameCards = gameRound = null;
@@ -813,6 +815,87 @@ function restoredView(userId) {
   return "start";
 }
 
+async function refreshTabPlans(active) {
+  if (active.refreshingTabPlans || pending === active || view === 'kalender') return;
+  active.refreshingTabPlans = true;
+  const previous = state.plans;
+  try {
+    const {data, error} = await authClient.from('love_calendar_plans')
+      .select('id, idea_id, kind, scheduled_on, title, toy_ids').eq('couple_id', active.coupleId);
+    if (error || account !== active || pending === active || state.plans !== previous || view === 'kalender') return;
+    if (JSON.stringify(data) === JSON.stringify(previous)) return;
+    state.plans = data;
+    if (view === 'start') render();
+    else updateTabBadges();
+  } catch {
+    // Keep the last known plans if the refresh fails.
+  } finally {
+    active.refreshingTabPlans = false;
+  }
+}
+
+function tabEntryKey(entry) {
+  const text = JSON.stringify(entry);
+  let hash = 2166136261;
+  for (let i=0; i<text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
+  return (hash >>> 0).toString(36);
+}
+
+function updateTabBadges() {
+  const active = account;
+  const todayKey = dateKey(today);
+  const entryKeys = entries => entries.map(tabEntryKey);
+  const plans = state?.plans.filter(plan => plan.scheduled_on);
+  const catalogKeys = state ? entryKeys([...days, ...outdoorIdeas, ...state.extraActivities, ...state.custom]) : [];
+  const entries = state ? {
+    start:[todayKey, ...entryKeys(plans.filter(plan => plan.scheduled_on >= todayKey).sort((a,b) => a.scheduled_on.localeCompare(b.scheduled_on)).slice(0,3))],
+    kalender:[todayKey, ...entryKeys(plans)],
+    spiele:gameCards ? entryKeys(gameCards) : null,
+    kategorien:catalogKeys, zufall:catalogKeys,
+    eigene:entryKeys(state.custom), favoriten:state.favs, listen:state.wishes
+  } : null;
+  let seen = {};
+  const key = active && 'love-tab-seen:' + active.coupleId + ':' + active.userId;
+  if (active) {
+    if (!active.seenTabs) {
+      try { seen = JSON.parse(localStorage.getItem(key)) || {}; } catch {}
+      active.seenTabs = seen;
+    } else seen = active.seenTabs;
+  }
+  let changed = false;
+  for (const button of document.querySelectorAll('#tabs button[data-view]')) {
+    const tab = button.dataset.view;
+    if (tab === 'chat' || tab === 'toys') continue;
+    let dot = button.querySelector('.tab-new-dot');
+    if (!dot) {
+      dot = document.createElement('span');
+      dot.className = 'tab-new-dot';
+      dot.setAttribute('aria-hidden','true');
+      dot.textContent = '●';
+      button.append(dot);
+    }
+    const current = entries?.[tab];
+    let unread = false;
+    if (current) {
+      if (!Array.isArray(seen[tab]) || view === tab) {
+        if (JSON.stringify(seen[tab]) !== JSON.stringify(current)) {
+          seen[tab] = [...current];
+          changed = true;
+        }
+      } else {
+        const previous = new Set(seen[tab]);
+        unread = current.some(item => !previous.has(item));
+      }
+    }
+    dot.hidden = !unread;
+    const label = tab === 'start' ? 'Startseite' : button.firstChild.textContent.trim();
+    if (unread) button.setAttribute('aria-label', label + ', neue Inhalte');
+    else if (tab === 'start') button.setAttribute('aria-label',label);
+    else button.removeAttribute('aria-label');
+  }
+  if (changed) try { localStorage.setItem(key,JSON.stringify(seen)); } catch {}
+}
+
 function goView(v,cat=null){
   today = berlinCalendarDate();
   view=v;
@@ -837,6 +920,7 @@ try {
 } catch {}
 updateToyDot(account);
 today = berlinCalendarDate();
+updateTabBadges();
 document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("active",b.dataset.view===view));
 let root=document.getElementById("app");
 if (view === "chat") {
@@ -1370,6 +1454,7 @@ async function loadGameCards() {
     if (active === account) {
       gameLoading = false;
       if (view === "spiele") render();
+      else updateTabBadges();
     }
   }
 }
@@ -2161,7 +2246,7 @@ function profileView() {
       <p id="pushHelp">Für neue Termine und Fotos in der gemeinsamen Galerie.</p>
       <p id="pushStatus" role="status"></p>
     </section>
-    ${sharedList ? `<section class="panel profile-shared"><h3>Mit mir geteilt</h3><dl>${sharedList}</dl></section>` : ""}
+    ${sharedList ? `<details class="panel profile-shared"><summary>Mit mir geteilt</summary><dl>${sharedList}</dl></details>` : ""}
     <button class="ghost profile-logout" type="button" onclick="signOutOfApp()">Abmelden</button>
   </section>`;
 }
@@ -2241,11 +2326,11 @@ function memoriesView() {
         <button type="button" data-id="${esc(entry.id)}" onclick="removeMemory(this.dataset.id)">Löschen</button>
       </div>
     </article>`).join("")}
-    ${state.sharedMemories.length ? `<h4>Mit mir geteilt</h4>
+    ${state.sharedMemories.length ? `<details class="profile-shared"><summary>Mit mir geteilt</summary>
       ${state.sharedMemories.map(entry => `<article class="memory-entry">
         <time datetime="${esc(entry.created_at)}" class="small">${fmt(new Date(entry.created_at))}</time>
         <p>${esc(entry.description)}</p>
-      </article>`).join("")}` : ""}`;
+      </article>`).join("")}</details>` : ""}`;
 }
 
 function refreshMemories(message = "") {
@@ -3063,6 +3148,7 @@ function refreshCalendarDay() {
     selected = calendarIndex(today);
   }
   if ((view === "start" || view === "kalender") && !document.querySelector("#periodStart:focus, #periodEnd:focus")) render();
+  else updateTabBadges();
 }
 setInterval(refreshCalendarDay, 30000);
 document.addEventListener("visibilitychange", () => {
@@ -3295,6 +3381,7 @@ render();
       destination = restoredView(user.id);
     }
     goView(destination);
+    if (destination !== "spiele") void loadGameCards();
     document.documentElement.classList.remove("restoring-session");
     document.getElementById("partnerAvatar").addEventListener("click", () => {
       goView("partner");
@@ -3346,6 +3433,7 @@ render();
     }
     presencePendingFor = active;
     void refreshGalleryToys(active);
+    void refreshTabPlans(active);
     if (!chatScreen) void syncChatReceipts(active);
     try {
       const [{data,error}, moods] = await Promise.all([
