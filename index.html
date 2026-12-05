@@ -1496,6 +1496,7 @@ function profileAvatar(value) {
 
 const profileFields = [
   ["toy", "Lieblings-Toy", "Aus der Galerie wählen"],
+  ["toy_for_partner", "Lieblings-Toy, das ich für dich benutze", "Aus der Galerie wählen"],
   ["position", "Lieblingsstellung", "In deinen eigenen Worten"],
   ["mood", "Meine Stimmung heute", "Stimmung wählen"],
   ["repeat", "Würde ich gern wiederholen", "Aktivität aus dem Kalender wählen"],
@@ -1551,8 +1552,12 @@ function moodDailySuggestion() {
   return `<section class="panel mood-suggestion" style="--mood-tone:${color}"><h2>Vorschlag nach Stimmung</h2><strong>${symbol} ${title}</strong><p>${description}</p></section>`;
 }
 
+function isProfileToyField(field) {
+  return field === "toy" || field === "toy_for_partner";
+}
+
 function profileOptions(field) {
-  if (field === "toy") return state.toys.map(toy => [toy.id, toy.name]);
+  if (isProfileToyField(field)) return state.toys.map(toy => [toy.id, toy.name]);
   if (field === "mood") return moodChoices.map(([, mood]) => [mood, mood]);
   if (field === "repeat") return releasedDays().map(idea => {
     const title = String(idea.text).split(" – ")[0].slice(0, 100);
@@ -1581,7 +1586,7 @@ function profileFieldView([field, label, placeholder], entry) {
     const selected = options.some(([key]) => key === value);
     const unavailable = value && !selected
       ? `<option value="${esc(value)}" selected>Auswahl derzeit nicht verfügbar</option>` : "";
-    control = `<select name="${field}" aria-label="${label}" ${field === "toy" ? 'onchange="previewProfileToy(this.value)"' : ""}>
+    control = `<select name="${field}" aria-label="${label}" ${isProfileToyField(field) ? 'onchange="previewProfileToy(this)"' : ""}>
       <option value="">${placeholder}</option>${unavailable}
       ${options.map(([key, name]) => `<option value="${esc(key)}" ${key === value ? "selected" : ""}>${esc(name)}</option>`).join("")}
     </select>`;
@@ -1591,7 +1596,7 @@ function profileFieldView([field, label, placeholder], entry) {
     control = `<textarea name="${field}" aria-label="${label}" rows="2" maxlength="600" placeholder="${placeholder}">${esc(value)}</textarea>`;
   }
   return `<fieldset${field === "mood" ? ' class="profile-mood-field"' : ""}><legend>${label}</legend>${control}
-    ${field === "toy" ? `<div id="profileToyPhoto">${profileToyPhoto(value)}</div>` : ""}
+    ${isProfileToyField(field) ? `<div data-profile-toy-photo>${profileToyPhoto(value)}</div>` : ""}
     <label class="toy-option"><input type="checkbox" name="${field}_shared" ${entry?.shared ? "checked" : ""}>
       Mit meinem Schatz teilen</label></fieldset>`;
 }
@@ -1608,8 +1613,8 @@ function profileToyPhoto(id) {
   return toy ? toyPhoto(toy) : "";
 }
 
-function previewProfileToy(id) {
-  document.getElementById("profileToyPhoto").innerHTML = profileToyPhoto(id);
+function previewProfileToy(select) {
+  select.closest("fieldset").querySelector("[data-profile-toy-photo]").innerHTML = profileToyPhoto(select.value);
 }
 
 function pushSupported() {
@@ -1986,7 +1991,7 @@ async function loadSharedProfile(disclosure, own) {
       if (entry.field === "mood") return entry.value ? `<dt>${esc(field[1])}</dt><dd>${moodBadge(entry.value)}</dd>` : "";
     const options = profileOptions(entry.field);
       const value = options ? (options.find(([key]) => key === entry.value)?.[1] ?? (entry.field === "mood" ? entry.value : "")) : entry.value;
-      return value ? `<dt>${esc(field[1])}</dt><dd>${esc(value)}${entry.field === "toy" ? profileToyPhoto(entry.value) : ""}</dd>` : "";
+      return value ? `<dt>${esc(field[1])}</dt><dd>${esc(value)}${isProfileToyField(entry.field) ? profileToyPhoto(entry.value) : ""}</dd>` : "";
     }).join("");
     const bios = items.data.filter(item => item.kind === "bio").map(item =>
       `<details><summary>${esc(item.title)} · ${esc(item.item_date.split("-").reverse().join("."))}</summary><p>${esc(item.content)}</p></details>`).join("");
@@ -2040,7 +2045,7 @@ function profileView() {
     if (entry.field === "mood") return entry.value ? `<dt>${esc(field[1])}</dt><dd>${moodBadge(entry.value)}</dd>` : "";
     const options = profileOptions(entry.field);
     const value = options ? (options.find(([key]) => key === entry.value)?.[1] ?? (entry.field === "mood" ? entry.value : "")) : entry.value;
-    return value ? `<dt>${field[1]}</dt><dd>${esc(value)}${entry.field === "toy" ? profileToyPhoto(entry.value) : ""}</dd>` : "";
+    return value ? `<dt>${field[1]}</dt><dd>${esc(value)}${isProfileToyField(entry.field) ? profileToyPhoto(entry.value) : ""}</dd>` : "";
   }).join("");
   const mood = currentProfileEntry(own.find(entry => entry.field === "mood"), day)?.value;
   const fieldMarkup = field => profileFieldView(field, currentProfileEntry(own.find(entry => entry.field === field[0]), day));
