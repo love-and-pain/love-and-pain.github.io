@@ -705,21 +705,35 @@ async function loadPrivateData(userId) {
   if (matches.error) throw matches.error;
   return {
     catalog, progress: progress.data, personal: personal.data, toys: toys.data, toyChoices: toyChoices.data,
-    displayName: membership.data?.role === "owner" ? "Patrick" : "Theresa",
+    displayName: membership.data?.role === "owner" ? "Herr" : "Sklavin",
     canTrackPeriod: membership.data?.period_tracking_enabled === true, periods: periods.data, profileFields: profile.data, memories: memories.data, plans: plans.data, interests: interests.data, matches: matches.data
   };
+}
+
+function roleNames(text) {
+  return text.replace(/\b(Patricks|Theresas|Patrick|Theresa)\b/gi, name => ({
+    patrick: "Herr", patricks: "des Herrn",
+    theresa: "Sklavin", theresas: "der Sklavin"
+  })[name.toLowerCase()]);
+}
+
+function activityWithRoleNames(activity) {
+  return Object.fromEntries(Object.entries(activity).map(([field, value]) => {
+    if (field === "materials" && Array.isArray(value)) return [field, value.map(roleNames)];
+    return [field, ["text", "roles", "duration", "level"].includes(field) && typeof value === "string" ? roleNames(value) : value];
+  }));
 }
 
 function startPrivateData(userId, data) {
   const { catalog, progress, personal } = data;
   const { ideas, outdoor } = catalog.content;
   account = { userId, coupleId: catalog.couple_id, canTrackPeriod: data.canTrackPeriod, displayName: data.displayName };
-  days = Array.from({length:365}, (_, i) => ({ ...ideas[i % ideas.length], id:"d"+i, day:i }));
-  outdoorIdeas = outdoor;
+  days = Array.from({length:365}, (_, i) => ({ ...activityWithRoleNames(ideas[i % ideas.length]), id:"d"+i, day:i }));
+  outdoorIdeas = outdoor.map(activityWithRoleNames);
   selected = Math.max(0, Math.min(days.length - 1, calendarIndex(today)));
   state = { done: progress.map(row => row.idea_id), favs: [], wishes: [], custom: [], prefs: [...categories], ratings: new Map(), toys: data.toys, toyChoices: data.toyChoices, periods: data.periods, profileFields: data.profileFields, memories: data.memories.filter(entry => entry.user_id === userId),
     sharedMemories: data.memories.filter(entry => entry.user_id !== userId && entry.shared),
-    extraActivities: Array.isArray(catalog.content.extra_activities) ? catalog.content.extra_activities : [],
+    extraActivities: Array.isArray(catalog.content.extra_activities) ? catalog.content.extra_activities.map(activityWithRoleNames) : [],
     plans: data.plans, interests: data.interests.map(row => row.idea_id), matches: data.matches.map(row => row.idea_id) };
   for (const {kind, item_id: id, content} of personal) {
     if (kind === "favorite") state.favs.push(id);
@@ -1036,7 +1050,7 @@ function chatInputChanged(screen) {
 }
 
 function startChatTyping(screen) {
-  const name = screen.active.displayName === "Patrick" ? "Theresa" : "Patrick";
+  const name = screen.active.displayName === "Herr" ? "Sklavin" : "Herr";
   screen.typingChannel = authClient.channel("love-chat-typing-" + screen.active.coupleId, {
     config:{private:true, broadcast:{self:false}}
   }).on("broadcast", {event:"typing"}, ({payload}) => {
@@ -1471,7 +1485,7 @@ const games = {
   wishes: ["Wunschglas", "❤️‍🔥", "Beantwortet die Frage abwechselnd. Wenn daraus eine gemeinsame Idee entsteht, könnt ihr sie später im Kalender einplanen."],
   dice: ["Date-Würfel", "🎲", "Würfelt eine kleine Aufgabe für euch beide. Macht sie, wenn sie euch beiden gefällt, oder würfelt weiter."]
 };
-const gamePlayers = ["Patrick", "Theresa"];
+const gamePlayers = ["Herr", "Sklavin"];
 const gameLevels = ["Zärtlich", "Verspielt", "Mutig"];
 let gameCards = null, gameLoading = false, gameLoadError = false;
 let gameRound = null;
@@ -1486,7 +1500,7 @@ async function loadGameCards() {
     const {data, error} = await authClient.from("love_game_cards").select("id, game, mode, level, prompt");
     if (active !== account) return;
     if (error) throw error;
-    gameCards = data;
+    gameCards = data.map(card => ({...card, prompt: roleNames(card.prompt)}));
   } catch {
     if (active === account) gameLoadError = true;
   } finally {
@@ -2076,7 +2090,7 @@ function partnerLastOnline(presence) {
 
 function showPartnerProfile(root) {
   const active = account;
-  const name = active.displayName === "Patrick" ? "Theresa" : "Patrick";
+  const name = active.displayName === "Herr" ? "Sklavin" : "Herr";
   const avatar = profileAvatar(document.getElementById("partnerAvatar")?.textContent);
   root.innerHTML = `<section class="profile-area">
     <div class="profile-hero">
@@ -2774,7 +2788,7 @@ function formatPeriodDate(key) {
 
 function periodView(date) {
   if (!account.canTrackPeriod) {
-    return dateInPeriod(date) ? '<p class="period-status">Periode · von Theresa geteilt</p>' : "";
+    return dateInPeriod(date) ? '<p class="period-status">Periode · von der Sklavin geteilt</p>' : "";
   }
   const owned = state.periods.filter(period => period.user_id === account.userId);
   const editing = owned.find(period => period.id === editingPeriodId);
@@ -2791,7 +2805,7 @@ function periodView(date) {
       <label for="periodEnd">Letzter Tag (optional)</label>
       <input type="date" id="periodEnd" value="${editing?.ends_on || ""}">
       <label class="toy-option"><input type="checkbox" id="periodShared" ${editing?.shared ? "checked" : ""}>
-        Auch für Patrick im gemeinsamen Kalender anzeigen</label>
+        Auch für den Herrn im gemeinsamen Kalender anzeigen</label>
       <div class="actions">
         <button type="submit" class="primary">Speichern</button>
         ${editing ? `<button type="button" onclick="editPeriod(null)">Abbrechen</button>
@@ -2941,7 +2955,7 @@ function planningPanel(month, visibleDays) {
       const toys = state.toys.filter(toy => plan.toy_ids.includes(toy.id));
       return `<article class="memory-entry">
         <div class="small">${formatPeriodDate(plan.scheduled_on)} · ${esc(planTime(plan))}${plan.kind === "move" ? " · Verschoben" : plan.kind === "repeat" ? " · Wiederholung" : ""}</div>
-        <h3>${esc(plan.title)}</h3>
+        <h3>${esc(roleNames(plan.title))}</h3>
         ${plan.notes ? `<p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(plan.notes)}</p>` : ""}
         ${toys.length ? `<p>Toys · ${toys.map(toy => esc(toy.name)).join(", ")}</p>` : ""}
         ${plan.idea_id && ideaById(plan.idea_id) ? `<button type="button" data-idea="${esc(plan.idea_id)}" onclick="selectById(this.dataset.idea)">Zur ursprünglichen Aktivität</button>` : ""}
@@ -3114,7 +3128,7 @@ function upcomingPlansOverview() {
   return `<section class="panel"><h2>Gemeinsame Termine</h2>
     ${plans.length ? plans.map(plan => `<div class="listitem">
       <div class="small">${esc(formatPeriodDate(plan.scheduled_on))} · ${esc(planTime(plan))}</div>
-      <strong>${esc(plan.title)}</strong>
+      <strong>${esc(roleNames(plan.title))}</strong>
     </div>`).join("") : '<p class="muted">Keine kommenden Termine.</p>'}
   </section>`;
 }
@@ -3540,7 +3554,7 @@ render();
       </div>
       <div id="partnerIdentity" class="account-identity" hidden>
         <button id="partnerAvatar" class="account-avatar" type="button" aria-label="Partnerprofil öffnen">🖤</button>
-        <span class="account-name">Schatz</span>
+        <span class="account-name">${account.displayName === "Herr" ? "Sklavin" : "Herr"}</span>
         <div id="partnerMood" class="account-mood"></div>
       </div>
     </div>
