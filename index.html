@@ -810,8 +810,7 @@ function ideaById(id){return allIdeas().find(x=>x.id===id)}
 
 const categoryIcons={"Romantik":"❤️","Zärtlichkeiten":"🥰","Oral":"👄","Anal":"🍑","BDSM":"⛓️","Spanking":"🔥","Fesseln":"🔗","Intensiv":"⚡","Massage":"💆","Selbstbefriedigung":"💋","Verführung":"🫦","Outdoor":"🌙"};
 function categoryTag(cat){return `<span class="tag">${categoryIcons[cat]||"•"} ${esc(cat)}</span>`;}
-function categoriesView() {
-  const cards = [
+const categoryCards = [
     ["❤️","Romantik","Zärtlichkeit und Nähe","kalender","Romantik"],
     ["🥰","Zärtlichkeiten","Nähe und Geborgenheit","kalender","Zärtlichkeiten"],
     ["👄","Oral","Nur nach beiderseitigem Wunsch","kalender","Oral"],
@@ -827,15 +826,21 @@ function categoriesView() {
     ["☆","Favoriten","Eure gemerkten Ideen","favoriten"],
     ["🔒","Privatbereich","Persönliche Listen","listen"]
   ];
+
+function categoryCardLabel(icon, title, description) {
+  return `<span class="home-icon" aria-hidden="true">${icon}</span><strong>${esc(title)}</strong><small>${esc(description)}</small>`;
+}
+
+function categoriesView() {
   return `<h2>Kategorien</h2>
   ${state.reviewActivities.length ? `<details class="panel">
     <summary>Ich bin geil und will meine Frau später richtig ficken</summary>
     <p class="muted">Vorschau · wartet auf Freigabe für den Kalender</p>
     ${state.reviewActivities.map(idea => `<article class="listitem">${activityDetails(idea)}</article>`).join("")}
   </details>` : ""}
-  <div class="home-actions category-actions">${cards.map(c => {
+  <div class="home-actions category-actions">${categoryCards.map(c => {
     const category = c[4] || (c[3] === "outdoor" ? "Outdoor" : null);
-    const label = `<span class="home-icon">${c[0]}</span><strong>${c[1]}</strong><small>${c[2]}</small>`;
+    const label = categoryCardLabel(c[0], c[1], c[2]);
     return category
       ? `<details><summary class="home-card">${label}</summary><div class="panel" data-catalog-category="${category}"></div></details>`
       : `<button class="home-card" onclick="goView('${c[3]}')">${label}</button>`;
@@ -973,16 +978,20 @@ const openPickers = new Set([...root.querySelectorAll("details[data-toy-picker][
 const focusedToy = document.activeElement?.matches("input[data-toy-choice]") ? document.activeElement : null;
 if (view === "kategorien2") {
   const groups = state.secondaryCategories;
-  root.innerHTML = `<h2>Kategorien 2</h2>${groups.map(group =>
-    `<details class="panel"><summary>${esc(group.name)} · ${group.entries.length}</summary>
-      <ol>${group.entries.map(entry => `<li class="listitem">
-        <h3>${esc(entry.title)}</h3>
-        <p><strong>Sklavin:</strong> ${esc(entry.sklavin)}</p>
-        <p><strong>Herr:</strong> ${esc(entry.herr)}</p>
-        <p><strong>Benötigt:</strong> ${esc(entry.materials)}</p>
-        <p><strong>Ablauf:</strong> ${esc(entry.steps)}</p>
-      </li>`).join("")}</ol>
-    </details>`).join("") || '<p class="muted">Hier sind noch keine Kategorien eingetragen.</p>'}`;
+  root.innerHTML = `<h2>Kategorien 2</h2><div class="home-actions category-actions">${groups.map(group => {
+    const [icon, , description] = categoryCards.find(card => card[4] === group.name || card[1] === group.name)
+      ?? ["•", group.name, ""];
+    return `<details><summary class="home-card">${categoryCardLabel(icon, group.name, description)}</summary>
+      <div class="panel">${group.entries.map((entry, index) => `<article class="listitem">
+        ${activityDetails({
+          cat: group.name,
+          text: (index + 1) + ". " + entry.title,
+          roles: "Sklavin: " + entry.sklavin + "\nHerr: " + entry.herr,
+          materials: [entry.materials],
+          steps: entry.steps
+        })}
+      </article>`).join("")}</div></details>`;
+  }).join("") || '<p class="muted">Hier sind noch keine Kategorien eingetragen.</p>'}</div>`;
 }
 if (view === "kategorien") {
   root.innerHTML = categoriesView();
@@ -3252,13 +3261,14 @@ function categoryActivities(category) {
 function activityDetails(idea) {
   return `${categoryTag(idea.cat)}
     <h3>${esc(idea.text)}</h3>
-    ${idea.roles ? `<div class="detail-card"><span class="detail-label">👥 Wer macht was?</span><strong>${esc(idea.roles)}</strong></div>` : ""}
+    ${idea.roles ? `<div class="detail-card"><span class="detail-label">👥 Wer macht was?</span><strong style="white-space:pre-line">${esc(idea.roles)}</strong></div>` : ""}
     ${idea.duration || idea.level ? `<div class="detail-grid">
       ${idea.duration ? `<div class="detail-card"><span class="detail-label">⏱ Zeit einplanen</span><strong>${esc(idea.duration)}</strong></div>` : ""}
       ${idea.level ? `<div class="detail-card"><span class="detail-label">⚡ Intensität</span><strong>${esc(idea.level)}</strong></div>` : ""}
     </div>` : ""}
     ${idea.materials?.length ? `<div class="detail-card"><span class="detail-label">🧰 Benötigte Utensilien / Vorbereitung</span>
       <ul class="materials">${idea.materials.map(item => `<li>${esc(item)}</li>`).join("")}</ul></div>` : ""}
+    ${idea.steps ? `<div class="detail-card"><span class="detail-label">Ablauf</span><strong>${esc(idea.steps)}</strong></div>` : ""}
     ${isReleased(idea.day) ? `<button onclick="selectById('${idea.id}')">Im Kalender ansehen</button>` : ""}`;
 }
 function randomView() {
