@@ -631,6 +631,7 @@ body:has(.love-chat){overflow:hidden}
 <button class="tab" data-view="zufall">Zufällig</button>
 <button type="button" class="tab" data-view="kalender">Kalender</button>
 <button class="tab" data-view="kategorien">Kategorien</button>
+<button class="tab" data-view="kategorien2">Kategorien 2</button>
 <button class="tab" data-view="toys">Toy Galerie<span class="toy-unread-dot" aria-hidden="true" style="color:#ff688c;margin-inline-start:5px" hidden>●</span></button>
 <button class="tab" data-view="eigene">Eigene Ideen</button>
 <button class="tab" data-view="favoriten">Favoriten</button>
@@ -969,6 +970,7 @@ if (view === "chat") {
 closeChat();
 const openPickers = new Set([...root.querySelectorAll("details[data-toy-picker][open]")].map(picker => picker.dataset.toyPicker));
 const focusedToy = document.activeElement?.matches("input[data-toy-choice]") ? document.activeElement : null;
+if (view === "kategorien2") root.innerHTML = '<section class="panel"><h2>Kategorien 2</h2><p class="muted">Hier sind noch keine Kategorien eingetragen.</p></section>';
 if (view === "kategorien") {
   root.innerHTML = categoriesView();
   root.querySelectorAll("[data-catalog-category]").forEach(list => {
