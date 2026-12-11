@@ -735,6 +735,7 @@ function startPrivateData(userId, data) {
   selected = Math.max(0, Math.min(days.length - 1, calendarIndex(today)));
   state = { done: progress.map(row => row.idea_id), favs: [], wishes: [], custom: [], prefs: [...categories], ratings: new Map(), toys: data.toys, toyChoices: data.toyChoices, periods: data.periods, profileFields: data.profileFields, memories: data.memories.filter(entry => entry.user_id === userId),
     sharedMemories: data.memories.filter(entry => entry.user_id !== userId && entry.shared),
+    reviewActivities: Array.isArray(catalog.content.review_activities) ? catalog.content.review_activities : [],
     extraActivities: Array.isArray(catalog.content.extra_activities) ? catalog.content.extra_activities.map(activityWithRoleNames) : [],
     plans: data.plans, interests: data.interests.map(row => row.idea_id), matches: data.matches.map(row => row.idea_id) };
   for (const {kind, item_id: id, content} of personal) {
@@ -825,6 +826,11 @@ function categoriesView() {
     ["🔒","Privatbereich","Persönliche Listen","listen"]
   ];
   return `<h2>Kategorien</h2>
+  ${state.reviewActivities.length ? `<details class="panel">
+    <summary>Ich bin geil und will meine Frau später richtig ficken</summary>
+    <p class="muted">Vorschau · wartet auf Freigabe für den Kalender</p>
+    ${state.reviewActivities.map(idea => `<article class="listitem">${activityDetails(idea)}</article>`).join("")}
+  </details>` : ""}
   <div class="home-actions category-actions">${cards.map(c => {
     const category = c[4] || (c[3] === "outdoor" ? "Outdoor" : null);
     const label = `<span class="home-icon">${c[0]}</span><strong>${c[1]}</strong><small>${c[2]}</small>`;
