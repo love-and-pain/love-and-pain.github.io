@@ -736,6 +736,7 @@ function startPrivateData(userId, data) {
   selected = Math.max(0, Math.min(days.length - 1, calendarIndex(today)));
   state = { done: progress.map(row => row.idea_id), favs: [], wishes: [], custom: [], prefs: [...categories], ratings: new Map(), toys: data.toys, toyChoices: data.toyChoices, periods: data.periods, profileFields: data.profileFields, memories: data.memories.filter(entry => entry.user_id === userId),
     sharedMemories: data.memories.filter(entry => entry.user_id !== userId && entry.shared),
+    secondaryCategories: Array.isArray(catalog.content.secondary_categories) ? catalog.content.secondary_categories : [],
     reviewActivities: Array.isArray(catalog.content.review_activities) ? catalog.content.review_activities : [],
     extraActivities: Array.isArray(catalog.content.extra_activities) ? catalog.content.extra_activities.map(activityWithRoleNames) : [],
     plans: data.plans, interests: data.interests.map(row => row.idea_id), matches: data.matches.map(row => row.idea_id) };
@@ -970,7 +971,19 @@ if (view === "chat") {
 closeChat();
 const openPickers = new Set([...root.querySelectorAll("details[data-toy-picker][open]")].map(picker => picker.dataset.toyPicker));
 const focusedToy = document.activeElement?.matches("input[data-toy-choice]") ? document.activeElement : null;
-if (view === "kategorien2") root.innerHTML = '<section class="panel"><h2>Kategorien 2</h2><p class="muted">Hier sind noch keine Kategorien eingetragen.</p></section>';
+if (view === "kategorien2") {
+  const groups = state.secondaryCategories;
+  root.innerHTML = `<h2>Kategorien 2</h2>${groups.map(group =>
+    `<details class="panel"><summary>${esc(group.name)} · ${group.entries.length}</summary>
+      <ol>${group.entries.map(entry => `<li class="listitem">
+        <h3>${esc(entry.title)}</h3>
+        <p><strong>Sklavin:</strong> ${esc(entry.sklavin)}</p>
+        <p><strong>Herr:</strong> ${esc(entry.herr)}</p>
+        <p><strong>Benötigt:</strong> ${esc(entry.materials)}</p>
+        <p><strong>Ablauf:</strong> ${esc(entry.steps)}</p>
+      </li>`).join("")}</ol>
+    </details>`).join("") || '<p class="muted">Hier sind noch keine Kategorien eingetragen.</p>'}`;
+}
 if (view === "kategorien") {
   root.innerHTML = categoriesView();
   root.querySelectorAll("[data-catalog-category]").forEach(list => {
