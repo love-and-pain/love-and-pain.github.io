@@ -510,7 +510,9 @@ body:has(.love-chat){overflow:hidden}
 .love-chat{position:fixed!important;inset:0;z-index:45;margin:0;border-radius:0!important;display:flex;flex-direction:column;min-height:0;padding:10px clamp(12px,4vw,36px) max(10px,env(safe-area-inset-bottom));background:#130b13d9!important;backdrop-filter:blur(3px)}
 .love-chat .chat-messages{flex:1;max-height:none;min-height:0;margin:6px 0}
 .love-chat #chatComposer{flex:none}
-.love-chat #chatInput{margin:0;min-height:44px}
+.love-chat #chatInput{margin:0;min-height:44px;max-height:min(28dvh,160px);resize:none;overflow-y:auto}
+.love-chat #chatStatus{margin:4px 0 0;color:var(--gold);font-size:.82rem}
+.love-chat #chatStatus:empty{margin:0}
 .chat-top,.chat-compose-row{display:flex;gap:8px;align-items:center}
 .chat-top h2{margin:0}
 .chat-top button,.chat-compose-row button{min-height:44px}
@@ -1035,7 +1037,16 @@ function stopChatTyping(screen) {
   void sendTypingSignal(screen, false);
 }
 
+function resizeChatInput(screen) {
+  const {input, list} = screen;
+  const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 48;
+  input.style.height = "auto";
+  input.style.height = (input.scrollHeight + input.offsetHeight - input.clientHeight) + "px";
+  if (nearBottom) list.scrollTop = list.scrollHeight;
+}
+
 function chatInputChanged(screen) {
+  resizeChatInput(screen);
   if (document.hidden || !screen.input.value.trim()) {
     stopChatTyping(screen);
     return;
@@ -1165,7 +1176,7 @@ function paintChat(screen, keepPosition = false, append = false) {
       : `<button type="button" data-chat-image="${id}">🖼️ Bild ansehen</button>
       ${own ? `<button type="button" class="ghost" data-chat-delete="${id}">Bild löschen</button>` : ""}`) : "";
     return `<li class="${own ? 'chat-own' : ''}" data-chat-message="${id}">
-      <div class="chat-meta">${own ? 'Du' : 'Schatz'} · ${chatTime.format(new Date(message.created_at))}${own ? `<span class="chat-receipt" data-chat-receipt="${id}"></span>` : ""}</div>
+      <div class="chat-meta">${own ? 'Du' : 'Schatz'} · ${chatTime.format(new Date(message.created_at))}${own ? `<span class="chat-receipt" data-chat-receipt="${id}" title="Gesendet" aria-label="Gesendet">✓</span>` : ""}</div>
       ${isImage && message.body === "Bild" ? "" : `<div class="chat-text">${esc(message.body)}</div>`}
       ${attachment}</li>`;
   }).join("");
@@ -1235,7 +1246,8 @@ async function sendChatMessage(event, screen) {
       screen.rows.set(Number(result.data.id),result.data);
     }
     screen.input.value = "";
-    screen.status.textContent = "Gesendet.";
+    resizeChatInput(screen);
+    screen.status.textContent = "✓ Gesendet";
     screen.connection.textContent = "";
     paintChat(screen);
     screen.list.scrollTop = screen.list.scrollHeight;
