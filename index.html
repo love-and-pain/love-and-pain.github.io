@@ -11,6 +11,12 @@
 .restoring-session body{background:#100b0f}
 .restoring-session #welcomeScreen{display:none}
 .restoring-session #sessionLoading{display:grid;place-items:center;min-height:100dvh;color:#d9b887}
+.random-source-options{border:0;padding:0;margin:0 0 14px;min-width:0}
+.random-source-options legend{margin-bottom:6px;color:var(--text)}
+.random-source-option{display:flex;align-items:center;gap:10px;min-height:44px;padding:8px 12px;margin:6px 0;border:1px solid #783346;border-radius:12px;background:#28171f;color:var(--text);cursor:pointer}
+.random-source-option:has(input:checked){background:#491a2d;border-color:#c9879e;color:var(--gold)}
+.random-source-option:has(input:focus-visible){outline:2px solid var(--gold);outline-offset:2px}
+.random-source-option input{width:18px;height:18px;margin:0;flex:none;accent-color:#e48ba3}
 </style>
 <!-- Supabase-Verbindung für LOVE AND PAIN -->
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -3289,16 +3295,19 @@ function changeRandomSource(value) {
   randomSource = value;
   randomSelection = null;
   render();
-  document.getElementById("random-source")?.focus();
+  document.querySelector('input[name="random-source"]:checked')?.focus();
 }
 function randomView() {
   const result = randomSelection ? activityDetails(randomSelection) : "";
   return `<div class="panel"><h2>🎲 Zufallsgenerator</h2>
-    <label for="random-source">Aktivitäten aus</label>
-    <select id="random-source" onchange="changeRandomSource(this.value)">
+    <fieldset class="random-source-options">
+      <legend>Aktivitäten aus</legend>
       ${[["both","Sinnlich und Versaut"],["sinnlich","Sinnlich"],["versaut","Versaut"]].map(([value,label]) =>
-        `<option value="${value}" ${value === randomSource ? "selected" : ""}>${label}</option>`).join("")}
-    </select>
+        `<label class="random-source-option">
+          <input type="radio" name="random-source" value="${value}" ${value === randomSource ? "checked" : ""} onchange="changeRandomSource(this.value)">
+          <span>${label}</span>
+        </label>`).join("")}
+    </fieldset>
     <button class="primary" onclick="randomIdea()" ${randomPool().length ? "" : "disabled"}>Idee ziehen</button>
     <div id="random-result" aria-live="polite">${result}</div>
   </div>${prefsView()}`;
