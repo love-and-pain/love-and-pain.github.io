@@ -630,8 +630,8 @@ body:has(.love-chat){overflow:hidden}
 <button class="tab" data-view="spiele">Spiele</button>
 <button class="tab" data-view="zufall">Zufällig</button>
 <button type="button" class="tab" data-view="kalender">Kalender</button>
-<button class="tab" data-view="kategorien">K1 sanft</button>
-<button class="tab" data-view="kategorien2">K2 Geiler!</button>
+<button class="tab" data-view="kategorien">Sinnlich</button>
+<button class="tab" data-view="kategorien2">Versaut</button>
 <button class="tab" data-view="toys">Toy Galerie<span class="toy-unread-dot" aria-hidden="true" style="color:#ff688c;margin-inline-start:5px" hidden>●</span></button>
 <button class="tab" data-view="eigene">Eigene Ideen</button>
 <button class="tab" data-view="favoriten">Favoriten</button>
@@ -655,6 +655,7 @@ const categories=["Romantik","Zärtlichkeiten","Oral","Anal","BDSM","Spanking","
 let days = [], outdoorIdeas = [], state = null, account = null;
 let view = "start", selected = 0, monthOffset = 0;
 let randomSelection = null;
+let randomSource = "both";
 let editingToyId = null;
 let editingPeriodId = null;
 let editingMemoryId = null;
@@ -731,11 +732,13 @@ function startPrivateData(userId, data) {
   const { catalog, progress, personal } = data;
   const { ideas, outdoor } = catalog.content;
   account = { userId, coupleId: catalog.couple_id, canTrackPeriod: data.canTrackPeriod, displayName: data.displayName };
-  days = Array.from({length:365}, (_, i) => ({ ...activityWithRoleNames(ideas[i % ideas.length]), id:"d"+i, day:i }));
+  const schedule = catalog.content.mixed_calendar ?? ideas;
+  days = Array.from({length:365}, (_, i) => ({ ...activityWithRoleNames(schedule[i % schedule.length]), id:"d"+i, day:i }));
   outdoorIdeas = outdoor.map(activityWithRoleNames);
   selected = Math.max(0, Math.min(days.length - 1, calendarIndex(today)));
   state = { done: progress.map(row => row.idea_id), favs: [], wishes: [], custom: [], prefs: [...categories], ratings: new Map(), toys: data.toys, toyChoices: data.toyChoices, periods: data.periods, profileFields: data.profileFields, memories: data.memories.filter(entry => entry.user_id === userId),
     sharedMemories: data.memories.filter(entry => entry.user_id !== userId && entry.shared),
+    originalCalendarIdeas: ideas.map(activityWithRoleNames),
     secondaryCategories: Array.isArray(catalog.content.secondary_categories) ? catalog.content.secondary_categories : [],
     reviewActivities: Array.isArray(catalog.content.review_activities) ? catalog.content.review_activities : [],
     extraActivities: Array.isArray(catalog.content.extra_activities) ? catalog.content.extra_activities.map(activityWithRoleNames) : [],
@@ -832,7 +835,7 @@ function categoryCardLabel(icon, title, description) {
 }
 
 function categoriesView() {
-  return `<h2>K1 sanft</h2>
+  return `<h2>Sinnlich</h2>
   ${state.reviewActivities.length ? `<details class="panel">
     <summary>Ich bin geil und will meine Frau später richtig ficken</summary>
     <p class="muted">Vorschau · wartet auf Freigabe für den Kalender</p>
@@ -978,7 +981,7 @@ const openPickers = new Set([...root.querySelectorAll("details[data-toy-picker][
 const focusedToy = document.activeElement?.matches("input[data-toy-choice]") ? document.activeElement : null;
 if (view === "kategorien2") {
   const groups = state.secondaryCategories;
-  root.innerHTML = `<h2>K2 Geiler!</h2><div class="home-actions category-actions">${groups.map(group => {
+  root.innerHTML = `<h2>Versaut</h2><div class="home-actions category-actions">${groups.map(group => {
     const [icon, , description] = categoryCards.find(card => card[4] === group.name || card[1] === group.name)
       ?? ["•", group.name, ""];
     return `<details><summary class="home-card">${categoryCardLabel(icon, group.name, description)}</summary>
@@ -3224,7 +3227,7 @@ if (!isReleased(selected)) {
     + calendarSection("interests", "Gemeinsame Interessen", mutualInterestsView());
 }
 let idea=days[selected];
-let activity=`<div class="panel"><div class="small">${fmt(d)} · Tag ${selected+1} von 365</div>${categoryTag(idea.cat)}<div class="idea"><h3>${esc(idea.text)}</h3></div><div class="detail-card"><span class="detail-label">👥 Wer macht was?</span><strong>${esc(idea.roles)}</strong></div><div class="detail-grid"><div class="detail-card"><span class="detail-label">⏱ Zeit einplanen</span><strong>${esc(idea.duration)}</strong></div><div class="detail-card"><span class="detail-label">⚡ Intensität</span><strong>${esc(idea.level)}</strong></div></div><div class="detail-card"><span class="detail-label">🧰 Benötigte Utensilien / Vorbereitung</span><ul class="materials">${idea.materials.map(x=>`<li>${esc(x)}</li>`).join("")}</ul></div><p class="small">Die Angaben sind Vorschläge. Passt Dauer und Material gemeinsam an; Zustimmung, Grenzen und jederzeitige Pause haben Vorrang.</p><label class="checkline"><input type="checkbox" ${state.done.includes(idea.id)?"checked":""} onchange="toggleDone('${idea.id}',this.checked)"> Als erledigt markieren</label><div class="actions"><button class="primary" onclick="toggleFav('${idea.id}')">${state.favs.includes(idea.id)?"★ Favorit entfernen":"☆ Als Favorit speichern"}</button><button onclick="goView('zufall')">🎲 Zufallsgenerator</button></div><div class="actions"><button class="ghost" onclick="addToList('${idea.id}')">+ Meine Wunschliste</button></div></div>`;
+let activity=`<div class="panel"><div class="small">${fmt(d)} · Tag ${selected+1} von 365</div>${categoryTag(idea.cat)}<div class="idea"><h3>${esc(idea.text)}</h3></div><div class="detail-card"><span class="detail-label">👥 Wer macht was?</span><strong style="white-space:pre-line">${esc(idea.roles)}</strong></div><div class="detail-grid"><div class="detail-card"><span class="detail-label">⏱ Zeit einplanen</span><strong>${esc(idea.duration || "Nach Absprache")}</strong></div><div class="detail-card"><span class="detail-label">⚡ Intensität</span><strong>${esc(idea.level || "Nach Absprache")}</strong></div></div><div class="detail-card"><span class="detail-label">🧰 Benötigte Utensilien / Vorbereitung</span><ul class="materials">${idea.materials.map(x=>`<li>${esc(x)}</li>`).join("")}</ul></div>${idea.steps ? `<div class="detail-card"><span class="detail-label">Ablauf</span><strong>${esc(idea.steps)}</strong></div>` : ""}<p class="small">Die Angaben sind Vorschläge. Passt Dauer und Material gemeinsam an; Zustimmung, Grenzen und jederzeitige Pause haben Vorrang.</p><label class="checkline"><input type="checkbox" ${state.done.includes(idea.id)?"checked":""} onchange="toggleDone('${idea.id}',this.checked)"> Als erledigt markieren</label><div class="actions"><button class="primary" onclick="toggleFav('${idea.id}')">${state.favs.includes(idea.id)?"★ Favorit entfernen":"☆ Als Favorit speichern"}</button><button onclick="goView('zufall')">🎲 Zufallsgenerator</button></div><div class="actions"><button class="ghost" onclick="addToList('${idea.id}')">+ Meine Wunschliste</button></div></div>`;
 activity+=`<div class="panel">${ratingView(idea.id)}</div>`;
 activity+=toyChoicesView(idea);
 activity+=activityPlanActions(idea);
@@ -3247,7 +3250,7 @@ function listView(){
 }
 function favView(){let arr=state.favs.filter(ideaById);let h='<div class="panel"><h2>Favoriten</h2>';if(!arr.length)h+='<div class="emptymsg">Markiert eure Lieblingsideen im Kalender.</div>';arr.forEach(id=>{let x=ideaById(id);if(x)h+=`<div class="listitem">${categoryTag(x.cat)}<div>${esc(x.text)}</div><div class="actions"><button onclick="selectById('${id}')">Im Kalender ansehen</button><button onclick="toggleFav('${id}')">★ Entfernen</button></div></div>`});return h+'</div>'}
 function randomActivities() {
-  return [...state.extraActivities, ...days, ...state.custom, ...outdoorIdeas];
+  return [...state.extraActivities, ...state.originalCalendarIdeas, ...state.custom, ...outdoorIdeas];
 }
 function categoryActivities(category) {
   const unique = new Map();
@@ -3271,10 +3274,32 @@ function activityDetails(idea) {
     ${idea.steps ? `<div class="detail-card"><span class="detail-label">Ablauf</span><strong>${esc(idea.steps)}</strong></div>` : ""}
     ${isReleased(idea.day) ? `<button onclick="selectById('${idea.id}')">Im Kalender ansehen</button>` : ""}`;
 }
+function randomPool() {
+  const sensual = randomSource === "versaut" ? [] : randomActivities();
+  const bold = randomSource === "sinnlich" ? [] : state.secondaryCategories.flatMap(group =>
+    group.entries.map(entry => ({
+      cat: group.name, text: entry.title, roles: "Sklavin: " + entry.sklavin + "\nHerr: " + entry.herr,
+      materials: [entry.materials], steps: entry.steps
+    })));
+  return [...new Map([...sensual, ...bold].map(idea => [
+    JSON.stringify([idea.cat, idea.text, idea.roles]), idea
+  ])).values()];
+}
+function changeRandomSource(value) {
+  randomSource = value;
+  randomSelection = null;
+  render();
+  document.getElementById("random-source")?.focus();
+}
 function randomView() {
   const result = randomSelection ? activityDetails(randomSelection) : "";
   return `<div class="panel"><h2>🎲 Zufallsgenerator</h2>
-    <button class="primary" onclick="randomIdea()" ${randomActivities().length ? "" : "disabled"}>Idee ziehen</button>
+    <label for="random-source">Aktivitäten aus</label>
+    <select id="random-source" onchange="changeRandomSource(this.value)">
+      ${[["both","Sinnlich und Versaut"],["sinnlich","Sinnlich"],["versaut","Versaut"]].map(([value,label]) =>
+        `<option value="${value}" ${value === randomSource ? "selected" : ""}>${label}</option>`).join("")}
+    </select>
+    <button class="primary" onclick="randomIdea()" ${randomPool().length ? "" : "disabled"}>Idee ziehen</button>
     <div id="random-result" aria-live="polite">${result}</div>
   </div>${prefsView()}`;
 }
@@ -3347,7 +3372,7 @@ function togglePref(cat, checked) {
 }
 function randomIdea() {
   today = berlinCalendarDate();
-  const available = randomActivities();
+  const available = randomPool();
   const preferred = available.filter(idea => state.prefs.includes(idea.cat));
   const pool = preferred.length ? preferred : available;
   const alternatives = pool.filter(idea => idea.text !== randomSelection?.text);
