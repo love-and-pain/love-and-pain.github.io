@@ -631,7 +631,7 @@ body:has(.love-chat){overflow:hidden}
 <button class="tab" data-view="zufall">Zufällig</button>
 <button type="button" class="tab" data-view="kalender">Kalender</button>
 <button class="tab" data-view="kategorien">Kategorien</button>
-<button class="tab" data-view="kategorien2">Kategorien 2</button>
+<button class="tab" data-view="kategorien2">K2 Geiler!</button>
 <button class="tab" data-view="toys">Toy Galerie<span class="toy-unread-dot" aria-hidden="true" style="color:#ff688c;margin-inline-start:5px" hidden>●</span></button>
 <button class="tab" data-view="eigene">Eigene Ideen</button>
 <button class="tab" data-view="favoriten">Favoriten</button>
@@ -978,7 +978,7 @@ const openPickers = new Set([...root.querySelectorAll("details[data-toy-picker][
 const focusedToy = document.activeElement?.matches("input[data-toy-choice]") ? document.activeElement : null;
 if (view === "kategorien2") {
   const groups = state.secondaryCategories;
-  root.innerHTML = `<h2>Kategorien 2</h2><div class="home-actions category-actions">${groups.map(group => {
+  root.innerHTML = `<h2>K2 Geiler!</h2><div class="home-actions category-actions">${groups.map(group => {
     const [icon, , description] = categoryCards.find(card => card[4] === group.name || card[1] === group.name)
       ?? ["•", group.name, ""];
     return `<details><summary class="home-card">${categoryCardLabel(icon, group.name, description)}</summary>
